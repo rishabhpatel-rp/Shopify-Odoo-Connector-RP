@@ -21,7 +21,7 @@ make check-odoo        # scripted searchRead Odoo16/17/18 RPC + Odoo19 JSON-2
 **Recorded:** docs/DECISIONS.md.
 
 ## Human prerequisites (section 2) — not yet satisfied
-- **H1** Shopify Partner account; app created (client ID + secret); development stores (owner has one with OdooSyncO for H2). → **Phase 1.** Not needed for Phase 0 (no app scaffolding yet; no Shopify credentials used; no external writes). 
+- **H1** Shopify Partner account; app created (client ID + secret); development stores. → **Phase 1.** Not needed for Phase 0. **Owner provided a dev store `rishabh-dev-store-mdqu0epm.myshopify.com` (2026-11-30) + `--store-password` (storefront-password flag, NOT app auth; value NOT recorded).** Still needed for Phase 1: **Shopify Partner app `client_id` + `client_secret`** + `shopify login`; app not yet scaffolded. **No secret committed.** 
 - **H2** (optional) observation of OdooSyncO on a dev store (screenshots/notes). Not supplied → parity matrix `assumed`. → Phase 0 optional; re-check before launch.
 - **H3** Protected customer data access request submitted in Partner Dashboard. → start Phase 1. 
 - **H4** Hosting (app host, managed Postgres, Redis, domain, error tracking). → Phase 1 staging / Phase 12. 
