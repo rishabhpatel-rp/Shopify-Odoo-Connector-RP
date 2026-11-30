@@ -1,0 +1,40 @@
+{
+  "name": "shopify-odoo-connector",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Production-grade multi-tenant Shopify <-> Odoo connector (GraphQL Admin API + Odoo JSON-2/JSON-RPC/XML-RPC).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "workspaces": [
+    "app",
+    "packages/*"
+  ],
+  "scripts": {
+    "lint": "eslint .",
+    "typecheck": "tsc -b tsconfig.json",
+    "test": "vitest run",
+    "test:unit": "vitest run",
+    "test:integration": "vitest run --config vitest.integration.config.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "@types/node": "^22.13.0",
+    "eslint": "^9.18.0",
+    "eslint-plugin-tsdoc": "^0.4.0",
+    "globals": "^15.14.0",
+    "prettier": "^3.4.2",
+    "prisma": "^6.19.3",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.21.0",
+    "vitest": "^3.0.5"
+  },
+  "dependencies": {
+    "@prisma/client": "^6.19.3"
+  }
+}

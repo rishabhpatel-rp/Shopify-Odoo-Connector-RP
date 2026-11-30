@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json.schemastore.org/tsconfig",
+  "files": [],
+  "references": [
+    { "path": "packages/core" },
+    { "path": "packages/shopify-client" },
+    { "path": "packages/odoo-client" },
+    { "path": "packages/sync" },
+    { "path": "packages/queue" },
+    { "path": "packages/crypto" }
+  ]
+}
