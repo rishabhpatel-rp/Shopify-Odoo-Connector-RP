@@ -8,6 +8,8 @@ on:
 jobs:
   verify:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: "postgresql://connector:connector@localhost:5432/connector"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -18,4 +20,4 @@ jobs:
       - run: npx prisma generate
       - run: make verify
       - name: compose syntax
-        run: docker-compose config >/dev/null
+        run: docker compose config >/dev/null 2>&1 || docker-compose config >/dev/null
