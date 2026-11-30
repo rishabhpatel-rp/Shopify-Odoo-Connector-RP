@@ -40,7 +40,7 @@ Format: `### [date] [phase] summary` then bullets `added/modified/removed path �
 Shopify versioning `2026-10`, scopes, webhooks, topics, privacy, mutations, throttling, CLI template; Odoo 16–19, `/web/version`, JSON-2, JSON-RPC, XML-RPC, removal timeline, API keys, ORM, models, external-API plan; Docker images; reference app + competitors. 
 
 ### Git state
-Working tree on `phase/0-environment`, **uncommitted**; README was pre-existing (modified); remote `main` unchanged. **No commit/push/deploy (req 4).**
+**Committed + pushed** `phase/0-environment` → `origin/phase/0-environment` (owner asked; req 4). README pre-existing (modified). **remote `main` unchanged; no merge; no deploy.** PR suggested by remote: `/pull/new/phase/0-environment`.
 
 ---
 *(subsequent phases appended here; Phase 1+ not started pending 🛑 Phase-0 approval + req-4.)*
