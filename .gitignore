@@ -1,0 +1,23 @@
+node_modules/
+dist/
+build/
+out/
+.env
+.env.*
+!.env.example
+!.env.odoo.example
+.env.odoo
+.env.odoo.*
+!.env.odoo.example
+*.log
+coverage/
+.turbo/
+.shopify/
+.prisma/
+# local scratch
+.tmp/
+playwright-report/
+test-results/
+# Odoo bootstrap output (secrets)
+.env.odoo
+secrets/

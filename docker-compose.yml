@@ -1,0 +1,130 @@
+# Local environment (section 5.2).
+# app PostgreSQL + Redis; odoo16/17/18/19 Community, each own PostgreSQL;
+# modules sale_management stock account delivery crm website_sale point_of_sale mrp product_expiry stock_account;
+# demo data; bootstrap creates API user + key -> git-ignored .env.odoo.
+# Image tags verified 2026-11-30 on hub.docker.com: odoo:16/17/18/19, postgres:16, redis:7.
+# `make demo-env` orchestrates. Requires Docker + docker-compose.
+
+x-odoo-pg: &odoo-pg
+  image: postgres:16
+  environment:
+    POSTGRES_USER: odoo
+    POSTGRES_PASSWORD: odoo
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U odoo"]
+    interval: 5s
+    timeout: 5s
+    retries: 30
+
+services:
+  app-db:
+    image: postgres:16
+    environment:
+      POSTGRES_USER: connector
+      POSTGRES_PASSWORD: connector
+      POSTGRES_DB: connector
+    ports: ["5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U connector"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes: ["app-db-data:/var/lib/postgresql/data"]
+
+  redis:
+    image: redis:7
+    ports: ["6379:6379"]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    volumes: ["redis-data:/data"]
+
+  # ---------------- Odoo 16 ----------------
+  odoo16-db:
+    <<: *odoo-pg
+    volumes: ["odoo16-db-data:/var/lib/postgresql/data"]
+  odoo16-init:
+    image: odoo:16
+    depends_on: { odoo16-db: { condition: service_healthy } }
+    environment: { HOST: odoo16-db, USER: odoo, PASSWORD: odoo }
+    volumes: ["odoo16-data:/var/lib/odoo", "./scripts/odoo:/mnt/connector/scripts:ro", "./seeds/odoo:/mnt/connector/seeds:ro"]
+    command: odoo -d odoo16 --init=${ODOO_MODULES:-base,sale_management,stock,account,delivery,crm,website_sale,point_of_sale,mrp,product_expiry,stock_account} --stop-after-init --without-demo=false
+    restart: "no"
+  odoo16:
+    image: odoo:16
+    depends_on: { odoo16-db: { condition: service_healthy }, odoo16-init: { condition: service_completed_successfully } }
+    environment: { HOST: odoo16-db, USER: odoo, PASSWORD: odoo }
+    ports: ["8016:8069"]
+    volumes: ["odoo16-data:/var/lib/odoo", "./scripts/odoo:/mnt/connector/scripts:ro", "./seeds/odoo:/mnt/connector/seeds:ro"]
+    command: odoo -d odoo16
+
+  # ---------------- Odoo 17 ----------------
+  odoo17-db:
+    <<: *odoo-pg
+    volumes: ["odoo17-db-data:/var/lib/postgresql/data"]
+  odoo17-init:
+    image: odoo:17
+    depends_on: { odoo17-db: { condition: service_healthy } }
+    environment: { HOST: odoo17-db, USER: odoo, PASSWORD: odoo }
+    volumes: ["odoo17-data:/var/lib/odoo", "./scripts/odoo:/mnt/connector/scripts:ro", "./seeds/odoo:/mnt/connector/seeds:ro"]
+    command: odoo -d odoo17 --init=${ODOO_MODULES:-base,sale_management,stock,account,delivery,crm,website_sale,point_of_sale,mrp,product_expiry,stock_account} --stop-after-init --without-demo=false
+    restart: "no"
+  odoo17:
+    image: odoo:17
+    depends_on: { odoo17-db: { condition: service_healthy }, odoo17-init: { condition: service_completed_successfully } }
+    environment: { HOST: odoo17-db, USER: odoo, PASSWORD: odoo }
+    ports: ["8017:8069"]
+    volumes: ["odoo17-data:/var/lib/odoo", "./scripts/odoo:/mnt/connector/scripts:ro", "./seeds/odoo:/mnt/connector/seeds:ro"]
+    command: odoo -d odoo17
+
+  # ---------------- Odoo 18 ----------------
+  odoo18-db:
+    <<: *odoo-pg
+    volumes: ["odoo18-db-data:/var/lib/postgresql/data"]
+  odoo18-init:
+    image: odoo:18
+    depends_on: { odoo18-db: { condition: service_healthy } }
+    environment: { HOST: odoo18-db, USER: odoo, PASSWORD: odoo }
+    volumes: ["odoo18-data:/var/lib/odoo", "./scripts/odoo:/mnt/connector/scripts:ro", "./seeds/odoo:/mnt/connector/seeds:ro"]
+    command: odoo -d odoo18 --init=${ODOO_MODULES:-base,sale_management,stock,account,delivery,crm,website_sale,point_of_sale,mrp,product_expiry,stock_account} --stop-after-init --without-demo=false
+    restart: "no"
+  odoo18:
+    image: odoo:18
+    depends_on: { odoo18-db: { condition: service_healthy }, odoo18-init: { condition: service_completed_successfully } }
+    environment: { HOST: odoo18-db, USER: odoo, PASSWORD: odoo }
+    ports: ["8018:8069"]
+    volumes: ["odoo18-data:/var/lib/odoo", "./scripts/odoo:/mnt/connector/scripts:ro", "./seeds/odoo:/mnt/connector/seeds:ro"]
+    command: odoo -d odoo18
+
+  # ---------------- Odoo 19 ----------------
+  odoo19-db:
+    <<: *odoo-pg
+    volumes: ["odoo19-db-data:/var/lib/postgresql/data"]
+  odoo19-init:
+    image: odoo:19
+    depends_on: { odoo19-db: { condition: service_healthy } }
+    environment: { HOST: odoo19-db, USER: odoo, PASSWORD: odoo }
+    volumes: ["odoo19-data:/var/lib/odoo", "./scripts/odoo:/mnt/connector/scripts:ro", "./seeds/odoo:/mnt/connector/seeds:ro"]
+    command: odoo -d odoo19 --init=${ODOO_MODULES:-base,sale_management,stock,account,delivery,crm,website_sale,point_of_sale,mrp,product_expiry,stock_account} --stop-after-init --without-demo=false
+    restart: "no"
+  odoo19:
+    image: odoo:19
+    depends_on: { odoo19-db: { condition: service_healthy }, odoo19-init: { condition: service_completed_successfully } }
+    environment: { HOST: odoo19-db, USER: odoo, PASSWORD: odoo }
+    ports: ["8019:8069"]
+    volumes: ["odoo19-data:/var/lib/odoo", "./scripts/odoo:/mnt/connector/scripts:ro", "./seeds/odoo:/mnt/connector/seeds:ro"]
+    command: odoo -d odoo19
+
+volumes:
+  app-db-data:
+  redis-data:
+  odoo16-db-data:
+  odoo16-data:
+  odoo17-db-data:
+  odoo17-data:
+  odoo18-db-data:
+  odoo18-data:
+  odoo19-db-data:
+  odoo19-data:
