@@ -46,7 +46,21 @@ export interface OdooCapabilities {
   adapter: OdooAdapter;
   externalApiAvailable: boolean;
   notes: string[];
+  /** §22.6 Enterprise feature gating. */
+  enterprise?: boolean;
+  /** installed Odoo modules (names). */
+  modules?: string[];
+  /** multi-company install. */
+  multiCompany?: boolean;
+  /** warehouse names (module 'stock'). */
+  warehouses?: string[];
+  /** active currency names. */
+  currencies?: string[];
+  /** hosting detection (§C6): online | odoo.sh | self-hosted | unknown. */
+  hosting?: OdooHosting;
 }
+
+export type OdooHosting = "online" | "odoo.sh" | "self-hosted" | "unknown";
 
 export class OdooError extends Error {
   readonly code: string;

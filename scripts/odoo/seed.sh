@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-DC="${DOCKER_COMPOSE:-docker-compose}"
+# shellcheck source=scripts/odoo/_compose.sh
+source "${ROOT}/scripts/odoo/_compose.sh"
 seed_one() {
   local svc="$1" db="$2"
-  "${DC}" -f "${ROOT}/docker-compose.yml" exec -T "${svc}" odoo shell -d "${db}" < "${ROOT}/seeds/odoo/seed.py"
+  echo "== seeding ${svc} / ${db} ==" >&2
+  odoo_shell "${svc}" "${db}" < "${ROOT}/seeds/odoo/seed.py"
 }
 seed_one odoo16 odoo16
 seed_one odoo17 odoo17

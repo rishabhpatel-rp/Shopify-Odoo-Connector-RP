@@ -46,5 +46,55 @@ Record every deviation from `SHOPIFY_ODOO_CONNECTOR_MASTER_PLAN_V3.md` with a re
 ## D-014 USER REQUIREMENT: Odoo demo + Shopify connection shown
 **Date 2026-11-30.** Non-technical user can't inspect Odoo; provide `make demo` self-contained Odoo↔Shopify demo + `docs/DEMO_ODOO_SHOPIFY.md`. Real `make demo-env` (Docker Odoo) + real Shopify connect documented; **no invented data; honest mock labeling when infra blocked** (B-DOCKER; no Shopify creds H1). 
 
+## D-015 demo.odoo.com used as live Odoo test target (B-DOCKER workaround)
+**Date 2026-12-02.** B-DOCKER blocks real Odoo 16–19 docker tests (see BLOCKERS.md). `demo.odoo.com/start` (XML-RPC `start` method) provisions a free temporary Odoo instance (Odoo 17 Community as of 2026-12) with demo data. `scripts/odoo-demo-live.ts` + `make demo-live` use this. Credentials cached in git-ignored `.env.odoo.demo`. This is the "fast path" for live testing without Docker. Real Docker Odoo 16–19 matrix test still required for Phase 2 full AC (§22.2) — this is a supplement, not a full replacement. Source: `Downloads/odoo-api-test/index.js` (owner's existing proof-of-concept that confirmed `demo.odoo.com` availability). XML-RPC codec already in `packages/odoo-client/src/xmlrpc-codec.ts`; no code duplicated.
+
+## D-016 odoo-api-test code NOT copied into project
+**Date 2026-12-02.** `Downloads/odoo-api-test/index.js` contains a hand-written XML-RPC encode/decode that is functionally identical to `packages/odoo-client/src/xmlrpc-codec.ts`. No code was copied; the project's TypeScript version is used. Only the technique (`demo.odoo.com/start` provisioning endpoint) was reused — this is a public documented approach, not proprietary.
+
 ## (To append in later phases)
 D-xxx ... record deviations here.
+
+## D-015 no billing (reconcile plan §22.1 + user req1)
+**Date 2026-11-30.** App totally free; remove plan §15/B1/B2/Phase-10 billing, `/billing`, `Subscription`, `app_subscriptions/update`, `appSubscription*`, `appPurchaseOneTime*`, `appUsageRecord*`. §19 item-6 billing removed. No payment scope. (Already D-011.)
+
+## D-016 app name cannot contain "Shopify"; created app
+**Date 2026-11-30.** Shopify Dev Dashboard rejects app names containing "Shopify". App created **"Odoo Connector"** (id `453815762945`, org Brainvire `129007517`/`2102715`, `odoo-connector-1`, embedded, minimal scopes `docs/SCOPES.md`, `2026-10`, App URL/redirect placeholder `localhost:3000`). **`client_secret` not recorded/printed/committed; reveal needs user 2FA (B-H1).** Client id not secret. `.env` git-ignored. Not proprietary copying.
+
+## D-017 always-MCP rule
+**Date 2026-11-30.** `.cursor/rules/always-use-mcps.mdc` + `AGENTS.md` + PROJECT_INSTRUCTIONS: verify with MCPs before any output. App creation was verified against live dashboard + verified `shopify app dev` + `shopify app init` docs. (The console `Unable to parse import map` noise is Shopify's own page, unrelated; harmless.)
+
+## D-018 Phase-1 partial scaffold; cannot complete P1 AC without human blockers
+**Date 2026-11-30.** On `phase/1-skeleton`. Reconciled §22; `make pre-pr`; `ERROR_CODES.md`; `API_VERSION_POLICY.md`; `packages/crypto` (AES-256-GCM envelope + rotation + redaction); webhook HMAC verify; tenant scoping (`shopId`, unscoped query impossible); `app/shopify.app.toml` **`shopify app config validate`=valid**; `shopify-dev_validate` GraphQL. **`ShopPlan.displayName` deprecated→`publicDisplayName`** (§22.7). **Not** scaffolding full React Router app runtime + **cannot claim P1 AC** (install/reinstall needs `shopify login`+secret+DB+hosting; B-H1/22.2/H4 + 🛑). **No commit/push (req4).**
+
+## D-019 Defer shopify.app.toml webhook subscriptions until app has a public tunnel URL
+**Date 2026-12-02.** `app/` is toml-only (no React Router web process). `shopify app dev` therefore never replaces `application_url` with a Cloudflare tunnel; relative webhook `uri`s resolve to `https://localhost:3000/...` and app-preview rejects them. Temporarily: empty `[webhooks]` subscriptions; `application_url` = `https://shopify.dev/apps/default-app-home` so preview can start. Restore slash-form topics + relative URIs after first real app runtime tunnel. Sources: live CLI error 2026-12-02; https://shopify.dev/docs/apps/build/cli-for-apps/networking-options ; https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration .
+
+## D-020 Prefer Docker Compose V2; auto `sg docker` for demo-env
+**Date 2026-12-02.** Overrides D-010 for default. Legacy `docker-compose` 1.29.2 fails (`http+docker`) on Engine 29. User-local plugin `~/.docker/cli-plugins/docker-compose` v2.32.4. `make demo-env` re-execs via `sg docker` when the user is in `docker` group but the current shell is not (new terminals after `usermod`).
+## D-021 app-db on host port 5433; handle `bv-odoo-connector`
+**Date 2026-12-02.** Host `:5432` occupied by unrelated `performance-app-db`. Map compose `app-db` to `5433:5432`; point local `DATABASE_URL` at `:5433`. App handle `odoo-connector` rejected by app-preview (“must be unique”) → `bv-odoo-connector`.
+
+## D-022 Phase-1 React Router template merge; webhooks restored
+**Date 2026-12-02.** Merged official Shopify React Router TypeScript template into monorepo `app/` (not hand-rolled skeleton). Pinned RR 7.18.2 / React 18.3.1 from template. Restored `shopify.app.toml` relative webhook URIs + compliance topics (supersedes empty-webhook part of D-019 once `automatically_update_urls_on_dev` rewrites localhost during `app dev`). Session model + Prisma migrate for `@shopify/shopify-app-session-storage-prisma`. Live install still owner-run.
+
+## D-023 Same branch for Phases 0–7; continuous delivery
+**Date 2026-12-02 (owner instruction).** Owner waived per-phase `phase/N-*` branch splits and interim 🛑 merge gates for Phases 0–7: all code stays on `phase/1-skeleton` (rename later if desired). Still no commit/push until owner asks (req4). Agent minimizes human blockers (Docker Odoo, mocks for Shopify live where tunnel/install unavailable). Phase reports still written.
+
+## D-022 Phase 2 retry + §22.11 lock-aware classifier
+**Date 2026-12-02.** `packages/odoo-client/retry.ts` `withRetry`; transient=`E_ODOO_TIMEOUT/UNREACHABLE/SERVER/5xx`, `E_ODOO_LOCK=LockNotAvailable/deadlock/serialization`, **short 1–3 s jitter ≤5 attempts** separate from exponential+jitter; auth/permanent not retried; wraps transport `call`/`callRpc`. No global disable; per-call opts. `E_ODOO_LOCK` already in `docs/ERROR_CODES.md`.
+
+## D-023 Phase 2 §22.6 Enterprise gating + capability detection
+**Date 2026-12-02.** `detectCapabilities` best-effort §6.3 + `enterprise`,`modules`,`multiCompany`,`warehouses`,`currencies`; `enterprise` = edition or Enterprise modules; **`requiresEnterprise`** name per plan + `hasEnterprise`+`assertEnterprise`. Pricelists/multi-company/`account.payment.register`/advanced `delivery.carrier` gating wired in Phase 7; `/connection` notice blocked on app runtime. No Enterprise feature silently used on Community.
+
+## D-024 Odoo 19 JSON-2 `create` uses `vals_list`
+**Date 2026-12-02.** Verified live on `odoo:19`: `POST /json/2/res.partner/create` binds `vals_list`. Fixed `Json2Transport.create`. (jsonrpc `create` on 16–18 uses `[vals]`.) Also `write` JSON-2 shape flagged for Phase-3 write tests (not asserted here).
+
+## D-025 local Odoo bootstrap must grant model-access + admin; ACL cache
+**Date 2026-12-02.** `base.group_system` alone insufficient (Odoo16 `_is_admin=base.group_erp_manager`; `ir.model.access`; `_get_allowed_models` `@ormcache`). `scripts/odoo/bootstrap_api_key.py` grants **base.group_system+base.group_erp_manager+base.group_partner_manager** additive + `clear_caches()`. Local container restart used to clear cache in-session. **No production effect; local Docker only.**
+
+## D-026 Phase 2 encrypted Odoo connection + schema
+**Date 2026-12-02.** `OdooConnection.apiKeyEnc` envelope-encrypted; no plaintext; rotation; `shopId` multi-tenant; `@@unique(shopId,url,db)`. `secure-storage.ts`. Reuses @shopify-odoo/crypto (Phase-1). Prisma migration for OdooConnection → apply `make migrate` in real env (not run here; no live app DB provisioned). 
+
+## D-027 W0 spine: queue worker + webhook→JobRunner/handler registry; NOT BullMQ
+**Date 2026-12-02.** Implemented `packages/queue` **own Redis queue** (`RedisJobQueue`, already present) + `runWorker`/`drainQueue`, NOT BullMQ (plan says Redis+BullMQ; honest deviation, recorded). Per-record serialization `shopId:entity:id`, retry+backoff, dead-letter, inflight locks. W7 topic→entity; raw-Shopify→handler-payload shaping = W1–W6. App wiring typechecked; **not live-verified** (no app runtime; **BLOCKED-HUMAN**); **memory queue fallback** honest. No commit.

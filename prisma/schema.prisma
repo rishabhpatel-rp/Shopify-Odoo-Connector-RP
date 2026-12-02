@@ -10,7 +10,7 @@ datasource db {
 // Phase 3 expands this to the full multi-tenant model (section 7).
 // Every tenant row carries shopId; the data layer makes unscoped queries impossible.
 model Shop {
-  id             String   @id @default(uuid())
+  id             String   @id @default(cuid())
   shopId         String   @unique // canonical tenant key (myshopify domain); see section 0 rule 3
   domain         String
   accessTokenEnc String?
@@ -23,4 +23,230 @@ model Shop {
   updatedAt      DateTime @updatedAt
 
   @@index([shopId])
+}
+
+// Phase 2: per-shop Odoo connection. Secrets envelope-encrypted; never plaintext. Multi-tenant by shopId.
+model OdooConnection {
+  id               String   @id @default(uuid())
+  shopId           String   // tenant key (rule 0.3); NOT necessarily unique (multi-company/multi-store later)
+  url              String
+  db               String
+  username         String
+  apiKeyEnc        String   // envelope-encrypted API key (@shopify-odoo/crypto); no plaintext stored
+  version          String?
+  major            Int?
+  edition          String?  // community | enterprise | unknown
+  adapter          String?  // json2 | jsonrpc | xmlrpc
+  capabilities     Json     @default("{}") // section 6.3 + §22.6 enterprise
+  hosting          String?  // online | odoo.sh | self-hosted | unknown
+  companyId        Int?
+  status           String   @default("unconfigured") // unconfigured | ok | error
+  lastCheckedAt    DateTime?
+  lastErrorCode    String?
+  lastErrorMessage String?
+  bridgeSecretEnc  String?  // Phase 9 optional companion module
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@index([shopId])
+  @@unique([shopId, url, db])
+}
+
+// Required by @shopify/shopify-app-session-storage-prisma (Phase 1 session-token auth).
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+enum SyncJobSource {
+  webhook
+  reconciliation
+  manual
+  schedule
+}
+
+enum SyncLogLevel {
+  debug
+  info
+  warn
+  error
+}
+
+// Phase 3: tenant-scoped sync engine tables (rule 0.3 — shopId on every row).
+model SyncJob {
+  id             String         @id @default(cuid())
+  shopId         String
+  entityType     String
+  entityId       String
+  direction      String
+  status         String         @default("pending") // pending | running | completed | failed | dead_letter
+  attempts       Int            @default(0)
+  payload        Json           @default("{}")
+  source         SyncJobSource  @default(webhook)
+  idempotencyKey String?        @unique   // §22.3 / §9 idempotency
+  error          String?        // last error message (alias for lastError)
+  lastError      String?        // kept for compat
+  startedAt      DateTime?
+  finishedAt     DateTime?
+  runAfter       DateTime       @default(now())
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+
+  logs SyncLog[]
+
+  @@index([shopId, entityType, status])
+  @@index([shopId, createdAt])
+  @@index([shopId, runAfter])
+}
+
+model EntityLink {
+  id            String    @id @default(cuid())
+  shopId        String
+  entityType    String
+  shopifyId     String    // canonical Shopify GID or numeric ID
+  shopifyGid    String?   // kept for compat (same value as shopifyId)
+  odooModel     String
+  odooId        String
+  hashShopify   String?
+  hashOdoo      String?
+  status        String    @default("ok") // ok | error | unlinked | pending
+  lastSyncedAt  DateTime?
+  lastWrittenBy String?   // 'shopify' | 'odoo' | 'manual'
+
+  @@unique([shopId, entityType, shopifyId])
+  @@unique([shopId, entityType, odooModel, odooId])
+  @@index([shopId, entityType])
+  @@index([shopId, entityType, status])
+}
+
+model SyncLog {
+  id        String        @id @default(cuid())
+  shopId    String
+  jobId     String?
+  level     SyncLogLevel  @default(info)
+  entity    String?       // entity type (product, order, etc.)
+  entityId  String?       // Shopify GID or ID
+  code      String?
+  message   String
+  meta      Json          @default("{}")
+  detail    Json          @default("{}") // plan §7 alias for meta
+  createdAt DateTime      @default(now())
+
+  job SyncJob? @relation(fields: [jobId], references: [id], onDelete: SetNull)
+
+  @@index([shopId, createdAt])
+  @@index([shopId, entity])
+  @@index([jobId])
+}
+
+// Wave 0 R4 — Postgres webhook dedupe + raw sink. shopId-scoped unique key prevents duplicate jobs across restarts.
+model WebhookEvent {
+  id              String   @id @default(cuid())
+  scopedDedupeKey String   @unique // `${shopId}:${webhookId}` (or `${shopId}:${topic}:${bodyHash}` fallback)
+  shopId          String
+  topic           String
+  webhookId       String
+  rawBody         String   @default("")
+  receivedAt      DateTime @default(now())
+
+  @@index([shopId])
+  @@index([shopId, topic])
+}
+
+// §13 — per-entity sync settings (direction, schedule, options)
+model SyncSetting {
+  id        String   @id @default(cuid())
+  shopId    String
+  entity    String   // product | inventory | order | customer | fulfillment | refund | payout | metafield | crm
+  enabled   Boolean  @default(false)
+  direction String   @default("odoo_to_shopify")
+  schedule  String   @default("realtime")
+  options   Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([shopId, entity])
+  @@index([shopId])
+}
+
+// §7 mapping tables
+model TaxMapping {
+  id             String   @id @default(cuid())
+  shopId         String
+  shopifyTaxName String
+  odooTaxId      Int
+  enabled        Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([shopId, shopifyTaxName])
+  @@index([shopId])
+}
+
+model PaymentMapping {
+  id            String   @id @default(cuid())
+  shopId        String
+  gateway       String   // e.g. shopify_payments, paypal, manual
+  odooJournalId Int
+  enabled       Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@unique([shopId, gateway])
+  @@index([shopId])
+}
+
+model ShippingMapping {
+  id                   String   @id @default(cuid())
+  shopId               String
+  shopifyShippingHandle String
+  odooCarrierId        Int
+  enabled              Boolean  @default(true)
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+
+  @@unique([shopId, shopifyShippingHandle])
+  @@index([shopId])
+}
+
+model LocationMapping {
+  id               String   @id @default(cuid())
+  shopId           String
+  shopifyLocationId String
+  odooWarehouseId  Int
+  enabled          Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  @@unique([shopId, shopifyLocationId])
+  @@index([shopId])
+}
+
+// §8 X11 — read-only first-sync audit runs
+model AuditRun {
+  id        String   @id @default(cuid())
+  shopId    String
+  mode      String   @default("read_only")
+  status    String   @default("pending") // pending | running | completed | failed
+  summary   Json     @default("{}")
+  findings  Json     @default("[]")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([shopId, createdAt])
 }

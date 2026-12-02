@@ -22,3 +22,5 @@ export type MasterSide = "shopify" | "odoo";
 export interface ShopScoped {
   shopId: ShopId;
 }
+
+export * from "./tenancy.js";

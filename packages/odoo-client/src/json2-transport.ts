@@ -4,6 +4,7 @@ import type { OdooTransport } from "./transport.js";
 import { httpJson } from "./http.js";
 import { fetchWebVersion, joinUrl } from "./version.js";
 import { redactString } from "./redact.js";
+import { withRetry } from "./retry.js";
 
 export class Json2Transport implements OdooTransport {
   readonly adapter: OdooAdapter = "json2";
@@ -21,21 +22,23 @@ export class Json2Transport implements OdooTransport {
   }
 
   async call<T = unknown>(model: string, method: string, body: Record<string, unknown> = {}): Promise<T> {
-    const url = joinUrl(this.credentials.url, `/json/2/${model}/${method}`);
-    const { status, body: resBody } = await httpJson(url, { body, headers: this.headers() });
-    if (status === 401 || status === 403) {
-      throw new OdooError(
-        "E_ODOO_AUTH",
-        `Odoo rejected API key (HTTP ${status}). On Odoo Online, external API requires a Custom plan; check the API key scope.`,
-        { httpStatus: status },
-      );
-    }
-    if (status >= 500) throw new OdooError("E_ODOO_SERVER", `Odoo server error (HTTP ${status})`, { httpStatus: status, cause: resBody });
-    if (status >= 400) {
-      const msg = redactString(typeof resBody === "string" ? resBody : JSON.stringify(resBody));
-      throw new OdooError("E_ODOO_HTTP", `Odoo HTTP ${status}: ${msg}`, { httpStatus: status, cause: resBody });
-    }
-    return resBody as T;
+    return withRetry(async () => {
+      const url = joinUrl(this.credentials.url, `/json/2/${model}/${method}`);
+      const { status, body: resBody } = await httpJson(url, { body, headers: this.headers() });
+      if (status === 401 || status === 403) {
+        throw new OdooError(
+          "E_ODOO_AUTH",
+          `Odoo rejected API key (HTTP ${status}). On Odoo Online, external API requires a Custom plan; check the API key scope.`,
+          { httpStatus: status },
+        );
+      }
+      if (status >= 500) throw new OdooError("E_ODOO_SERVER", `Odoo server error (HTTP ${status})`, { httpStatus: status, cause: resBody });
+      if (status >= 400) {
+        const msg = redactString(typeof resBody === "string" ? resBody : JSON.stringify(resBody));
+        throw new OdooError("E_ODOO_HTTP", `Odoo HTTP ${status}: ${msg}`, { httpStatus: status, cause: resBody });
+      }
+      return resBody as T;
+    });
   }
 
   async serverVersion(): Promise<OdooVersionInfo> {
@@ -99,7 +102,9 @@ export class Json2Transport implements OdooTransport {
   }
 
   async create(model: string, values: OdooKwargs | OdooKwargs[], kwargs?: OdooKwargs): Promise<number | number[]> {
-    return this.call<number | number[]>(model, "create", { values, ...kwargs });
+    // Odoo 19 JSON-2 `create` binds `vals_list` (list of value dicts); accept a single dict for convenience.
+    const vals_list = Array.isArray(values) ? values : [values];
+    return this.call<number | number[]>(model, "create", { vals_list, ...kwargs });
   }
 
   async write(model: string, ids: number[], values: OdooKwargs, kwargs?: OdooKwargs): Promise<boolean> {

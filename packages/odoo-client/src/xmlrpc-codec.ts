@@ -111,10 +111,23 @@ function parseValue(inner: string): unknown {
 }
 
 function splitValues(data: string): string[] {
+  // Must use depth-aware splitting because Odoo search_read returns arrays of structs,
+  // where each <value><struct>...</struct></value> itself contains nested <value> tags.
+  // A regex with [\s\S]*? stops at the first </value> (the inner one), not the outer one.
   const out: string[] = [];
-  const re = /<value[^>]*>[\s\S]*?<\/value>/gi;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(data))) out.push(m[0]);
+  const lower = data.toLowerCase();
+  let pos = 0;
+  while (pos < data.length) {
+    const start = lower.indexOf("<value", pos);
+    if (start === -1) break;
+    // Use depth-aware extractInner to get the full content of this <value>
+    const inner = extractInner(data.slice(start), "value");
+    const openTagEnd = data.indexOf(">", start);
+    if (openTagEnd === -1) break;
+    const fullLen = (openTagEnd - start + 1) + inner.length + "</value>".length;
+    out.push(data.slice(start, start + fullLen));
+    pos = start + fullLen;
+  }
   return out;
 }
 
