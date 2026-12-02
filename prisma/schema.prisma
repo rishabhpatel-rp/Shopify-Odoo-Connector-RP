@@ -1,0 +1,26 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Phase 3 expands this to the full multi-tenant model (section 7).
+// Every tenant row carries shopId; the data layer makes unscoped queries impossible.
+model Shop {
+  id             String   @id @default(uuid())
+  shopId         String   @unique // canonical tenant key (myshopify domain); see section 0 rule 3
+  domain         String
+  accessTokenEnc String?
+  scopes         String   @default("")
+  shopifyPlan    String?
+  installedAt    DateTime @default(now())
+  uninstalledAt  DateTime?
+  settings       Json     @default("{}")
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([shopId])
+}

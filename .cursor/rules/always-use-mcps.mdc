@@ -1,0 +1,30 @@
+---
+description: ALWAYS verify with MCPs/tools before any output; use available MCPs wherever needed; never guess external APIs.
+alwaysApply: true
+---
+
+# Always use MCPs to verify before output (user requirement)
+
+**Check everything with the available MCPs/tools before sending any output. Never rely on training memory. Never guess an external API.** If an MCP can verify a fact, a scope, a schema, a library, or generated code, **use it first**. Record external facts in `docs/VERIFIED_FACTS.md` (URL + date). Honest: say what you checked vs inferred.
+
+## Shopify → use `shopify-dev` MCP (+ `shopify` skill)
+1. **Call `shopify-dev_learn_shopify_api` FIRST** (once per API surface; reuse `conversationId`; pass `model`, verbatim `user_prompt`). 
+2. `shopify-dev_search_docs_chunks` before authoring GraphQL; use returned `url`. **GraphQL Admin API only; pinned `SHOPIFY_API_VERSION`.**
+3. **MANDATORY `shopify-dev_validate` every generated/edited GraphQL operation + Polaris/component + (`validate_theme` for theme files).** Fix → re-validate until clean. Never output unvalidated Shopify code. 
+4. `shopify-dev_feedback` once per turn. Scope names verified `docs/SCOPES.md`. 
+
+## Libraries/frameworks → use `context7` MCP (prefer over web search for library docs)
+`context7_resolve-library-id` THEN `context7_query-docs` (one concept per query; pass `language`/`version`; ≤3 resolves/3 queries). Verify current versions; don't assume a library exists. 
+
+## Odoo → official docs + empirical + runtime `fields_get`
+No Odoo MCP; verify vs current `odoo.com/documentation/{16,17,18,19}` + my transports + `fields_get`; record URL+date. Never invent Odoo models/fields. 
+
+## Other MCPs → use wherever applicable
+- `prisma_*` (schema/migrate/status/studio) for Prisma; `github_*` for GitHub; `snyk_*` (sca/code/iac/secret/sbom/health; auth) for security; `playwright_*` + `chrome-devtools_*` for browser testing; `filesystem_*`; `memory_*`; `task-master-ai_*`; `figma_*`; `sequential-thinking` for hard problems. 
+- `websearch`/`webfetch` for current external facts when no dedicated MCP (but **context7 for libraries**, **shopify-dev for Shopify**). 
+
+## No guessing
+Anything **VERIFY** must be checked; don't fabricate; mark `assumed` honestly in `docs/PARITY_MATRIX.md`. 
+
+## Constraints still apply
+Sync correctness; no proprietary copying; section 0; **no commit/push/deploy until owner asks**; `make verify`.
