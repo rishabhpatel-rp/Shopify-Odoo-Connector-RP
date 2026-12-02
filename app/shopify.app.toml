@@ -1,0 +1,30 @@
+name = "Odoo Connector"
+client_id = "b30f727f7a4586706101d76acf7d8552"
+application_url = "https://localhost"
+embedded = true
+handle = "bv-odoo-connector"
+
+[access_scopes]
+scopes = "read_products,write_products,read_inventory,write_inventory,read_locations,read_orders,write_orders,read_customers,write_customers,read_fulfillments,write_fulfillments"
+
+[auth]
+redirect_urls = ["https://localhost/auth/callback"]
+
+[webhooks]
+api_version = "2026-10"
+
+[[webhooks.subscriptions]]
+topics = ["app/uninstalled"]
+uri = "/webhooks/app/uninstalled"
+
+[[webhooks.subscriptions]]
+topics = ["app/scopes_update"]
+uri = "/webhooks/app/scopes_update"
+
+[[webhooks.subscriptions]]
+uri = "/webhooks/compliance"
+compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+
+[build]
+automatically_update_urls_on_dev = true
+include_config_on_deploy = true

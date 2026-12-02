@@ -1,0 +1,105 @@
+{
+  "ok": true,
+  "results": [
+    {
+      "label": "ODOO16",
+      "ok": true,
+      "version": "16.0-20250909",
+      "major": 16,
+      "adapter": "jsonrpc",
+      "edition": "unknown",
+      "enterprise": false,
+      "enterpriseFeatureBlocked": true,
+      "multiCompany": false,
+      "modulesCount": 93,
+      "warehouses": [
+        "My Company",
+        "Main Warehouse",
+        "Secondary Warehouse",
+        "EU Warehouse"
+      ],
+      "externalApiAvailable": true,
+      "capabilityNotes": [],
+      "createdReadDeletedPartner": {
+        "createdId": 15,
+        "readOk": true,
+        "deletedOk": true
+      }
+    },
+    {
+      "label": "ODOO17",
+      "ok": true,
+      "version": "17.0-20260908",
+      "major": 17,
+      "adapter": "jsonrpc",
+      "edition": "unknown",
+      "enterprise": false,
+      "enterpriseFeatureBlocked": true,
+      "multiCompany": false,
+      "modulesCount": 97,
+      "warehouses": [
+        "My Company",
+        "Main Warehouse",
+        "Secondary Warehouse",
+        "EU Warehouse"
+      ],
+      "externalApiAvailable": true,
+      "capabilityNotes": [],
+      "createdReadDeletedPartner": {
+        "createdId": 13,
+        "readOk": true,
+        "deletedOk": true
+      }
+    },
+    {
+      "label": "ODOO18",
+      "ok": true,
+      "version": "18.0-20261124",
+      "major": 18,
+      "adapter": "jsonrpc",
+      "edition": "unknown",
+      "enterprise": false,
+      "enterpriseFeatureBlocked": true,
+      "multiCompany": false,
+      "modulesCount": 97,
+      "warehouses": [
+        "My Company",
+        "Main Warehouse",
+        "Secondary Warehouse",
+        "EU Warehouse"
+      ],
+      "externalApiAvailable": true,
+      "capabilityNotes": [],
+      "createdReadDeletedPartner": {
+        "createdId": 15,
+        "readOk": true,
+        "deletedOk": true
+      }
+    },
+    {
+      "label": "ODOO19",
+      "ok": true,
+      "version": "19.0-20261123",
+      "major": 19,
+      "adapter": "json2",
+      "edition": "unknown",
+      "enterprise": false,
+      "enterpriseFeatureBlocked": true,
+      "multiCompany": true,
+      "modulesCount": 109,
+      "warehouses": [
+        "YourCompany",
+        "Main Warehouse",
+        "Secondary Warehouse",
+        "EU Warehouse"
+      ],
+      "externalApiAvailable": true,
+      "capabilityNotes": [],
+      "createdReadDeletedPartner": {
+        "createdId": 53,
+        "readOk": true,
+        "deletedOk": true
+      }
+    }
+  ]
+}

@@ -31,7 +31,7 @@ Minimal incremental per feature (rule "add scopes incrementally"). **Request onl
 - Metafields/metaobjects: `read_metaobjects`, `write_metaobjects`, `read_metaobject_definitions`, `write_metaobject_definitions`, market metafields `read_market_metafields`
 - Locales/translations: `read_locales`, `write_locales`, `read_translations`, `write_translations`
 - Markets: `read_markets`, `write_markets`; payment terms `read_payment_terms`, `write_payment_terms`; locations `read_locations`,`write_locations`; checkouts `read_checkouts`/`write_checkouts`
-- App: `app/uninstalled`, `app_subscriptions/update`, `app_purchases_one_time/update`, `app_scopes_update` need no extra scope
+- App: `app/uninstalled`, `app/subscriptions/update` (`APP_SUBSCRIPTIONS_UPDATE`), `app/scopes_update` (`APP_SCOPES_UPDATE`) need no extra scope. **TOML `topics` must use slash form** (`app/scopes_update`), not underscore (`app_scopes_update`) — CLI rejects the latter (verified live `shopify app dev` 2026-12-02; docs: https://shopify.dev/docs/api/admin-graphql/2026-10/enums/WebhookSubscriptionTopic ; https://shopify.dev/docs/apps/build/cli-for-apps/app-configuration). Relative webhook `uri` + `[build] automatically_update_urls_on_dev = true` — absolute `https://localhost:3000/...` webhook URIs are rejected during app preview.
 - Reference also lists (not needed now): `read_gift_cards`, `read_store_credit_*`, `read_discounts`, `read_financial_kyc_information`, etc.
 
 ### Webhooks
@@ -133,3 +133,53 @@ Odoo modules installed: `sale_management stock account delivery crm website_sale
 
 ## Local-stack framework facts (Phase 0 verified; Phase 1 implements)
 TypeScript strict; Node LTS (here Node 24); npm workspaces; Vitest; ESLint flat; Prettier; Prisma + PostgreSQL; Redis + BullMQ (Phase 3); Zod (Phase 3); pino + OpenTelemetry + Sentry (later); Shopify CLI + `@shopify/shopify-app-react-router` (Phase 1, VERIFY then). `make verify` = lint + typecheck + unit + integration. `make migrate`. `make demo-env`.
+
+## Phase 2 live verification (real Docker Odoo, 2026-12-02, `sg docker`, Compose V2, after `make demo-env` + repo bootstrap)
+- **Odoo 16.0-20250909 / 17.0-20260908 / 18.0-20261124 → `jsonrpc`; Odoo 19.0-20261123 → `json2`.** `make check-odoo` `ok:true` ×4; `searchRead`+`searchCount`.
+- **CRUD `res.partner` (create→read→unlink→assert gone) PASS on Odoo 16/17/18/19.** evidence `docs/phase2-crud-evidence.json`. temp `__connector_crud_*` removed.
+- **Odoo 19 JSON-2 `create` binds `vals_list`** (live 422 error verified, fixed). JSON-2 `POST {base}/json/2/{model}/{method}`, `Authorization: bearer`, `X-Odoo-Database`. (base plan §6.1.)
+- **Odoo ACL (Odoo16 source inspected in container):** `ir.model.access.check` uses `env.su` + `_get_allowed_models(mode)`; `_is_admin = _is_superuser(id==1) OR has_group('base.group_erp_manager')`; `_get_allowed_models` `@ormcache`; `base.group_system`≠model-access. Needs `base.group_erp_manager`+`base.group_partner_manager`. `res.partner` create allowed groups e.g. `base.group_partner_manager`. `res.users` groups field `groups_id`(≤18)/`group_ids`(19). `base.group_erp_manager`=Administration/Access Rights.
+- **Bootstrap API key:** `res.users.apikeys._generate(None,name[,expiration])` 16/17 vs 18/19 `expiration_date`; 19 renews existing key; re-keying invalidates prior key. (repo `scripts/odoo/bootstrap_api_key.py`.)
+- **B-DOCKER clearable** in this sandbox via `sg docker -c …` + `docker compose` v2.32.4 (D-020); not a persistent cross-shell proof.
+
+## Phase 6–7 GraphQL Admin API (shopify-dev MCP validate, 2026-10, 2026-12-02)
+- `shop.plan { publicDisplayName partnerDevelopment shopifyPlus }` — valid.
+- `shopifyPaymentsAccount.payouts` — valid; scopes `read_shopify_payments` / `read_shopify_payments_accounts`.
+- `metafieldsSet` — valid.
+- `metaobjectUpsert` — valid; scopes `write_metaobjects`, `read_metaobjects`.
+- `companies` — valid; scopes `read_customers`, `read_companies` (Plus/B2B).
+- Sources: https://shopify.dev/docs/api/admin-graphql/2026-10/mutations/metafieldsSet ; https://shopify.dev/docs/api/admin-graphql/2026-10/queries/shopifyPaymentsAccount ; https://shopify.dev/docs/apps/build/custom-data (retrieved/validated 2026-12-02).
+
+## Reference capability re-verification (2026-12-02)
+
+Public pages re-read only; no proprietary code/text/branding/assets copied.
+
+- **Orders:** real-time order create/update/cancel; paid orders → Odoo sale orders + invoices; shipping lines, tax/discount/price mapping, multi-currency, tips/import charges/duties, order edits, record-type/customer-handling/payment/refund rules. Source: https://syncoconnector.com/shopify-odoo-order-sync (2026-12-02).
+- **Refunds:** Shopify refunds → Odoo credit notes; partial refunds; negative-quantity lines; line references; cancellation/restock behaviour. Source: https://syncoconnector.com/shopify-odoo-refund-sync (2026-12-02).
+- **Accounting/payouts:** invoices/credit notes/payment terms/traceable refs; payout reconciliation for fees/duties/taxes/settlement matching. Sources: https://syncoconnector.com/shopify-odoo-accounting-sync ; https://syncoconnector.com/shopify-odoo-payout-reconciliation (2026-12-02).
+- **Inventory:** two-way stock with configurable source of truth; Odoo→Shopify via `inventory_levels/update`; scheduled every 15 min; manual trigger; skip Shopify write when Odoo stock is zero/negative; Odoo product IDs linked to Shopify variants via metafields; queued/rate-limit deferral; periodic comparison. Source: https://syncoconnector.com/shopify-odoo-inventory-sync (2026-12-02).
+- **B2B:** Shopify companies → Odoo companies/contacts, draft orders, catalogs, price lists, net-30/payment terms, credit limits, multi-company routing. Source: https://syncoconnector.com/shopify-b2b-odoo-erp (2026-12-02).
+- **AI mapping:** deterministic code shortlists; AI selects/scores; **nothing is written until Save**; tax mapping by equal rate; carrier rules from 25 most-used titles; writable type-compatible Odoo fields on `sale.order`, `res.partner`, `product.product`; existing links respected; exact identifiers are not sent to AI; confidence floor. Source: https://syncoconnector.com/ai-shopify-odoo-sync (2026-12-02).
+- **Other verified reference surfaces:** multi-store per-shop queues/config, POS orders/retail inventory/customers/taxes/refunds/fulfillment, monitoring/health, first-sync check, read-only Shopify Sidekick tools. Sources: https://syncoconnector.com/features ; https://syncoconnector.com/docs (2026-12-02).
+
+## Shopify platform facts added (2026-12-02)
+
+- **No payout webhook topic exists** in `WebhookSubscriptionTopic`; payouts must be polled. Source: https://shopify.dev/docs/api/admin-graphql/2026-10/enums/WebhookSubscriptionTopic (2026-12-02).
+- **Shopify Events API (2026-10):** app config uses `[events] api_version="2026-10"` and `[[events.subscription]]` with `topic`, `actions`, `triggers`, `uri`, optional `query`/`query_filter`. Payload includes `fields_changed`; headers include `shopify-action`, `shopify-handle`, `shopify-topic`, `shopify-triggered-at`, `shopify-webhook-id`. Source: https://shopify.dev/docs/apps/build/events (2026-12-02).
+- **Sidekick app extensions:** data extensions are read-only; mutations belong in action extensions with merchant confirmation. Source: https://shopify.dev/docs/apps/build/sidekick (2026-12-02).
+
+## Odoo 18 facts added (2026-12-02)
+
+- **Automated actions:** triggers include `Custom` and `External`; actions include `Send Webhook Notification`, `Execute Code`, `Create Record`, `Update Record`. Source: https://www.odoo.com/documentation/18.0/applications/studio/automated_actions.html (2026-12-02).
+- **Expiration dates:** requires lots/serial tracking; configure/set dates/sell/view alerts/notifications. Source: https://www.odoo.com/documentation/18.0/applications/inventory_and_mrp/inventory/product_management/product_tracking/expiration_dates.html (2026-12-02).
+
+## Shopify 2026-10 validation corrections (shopify-dev MCP, 2026-12-02)
+
+- `Customer.email` → `defaultEmailAddress.emailAddress`; `Customer.phone` → `defaultPhoneNumber.phoneNumber`; `Customer.addresses` deprecated/250-limited → `addressesV2` (`addresses` is a `MailingAddress` list, not a connection).
+- `ProductVariant.barcode` → `barcodes`; `productSet` product `variants` is a connection (`variants(first:10){nodes{id}}`).
+- `collectionAddProducts` → `collectionUpdate` with `inclusion.selectionsToAdd`.
+- `orderCancel` argument `refund` → `refundMethod`; `CustomerUpdateInput` → `customerUpdate(input: CustomerInput!)`.
+- `paymentTermsCreate` requires `referenceId: ID!`.
+- Deprecated/reported: `Publication.name`, `Market.enabled`, `Payout.gross`.
+- Validated 2026-10 operations include: `productSet`, `stagedUploadsCreate`, `publishablePublish`, `inventorySetQuantities`, `inventoryAdjustQuantities`, `fulfillmentCreate`, `fulfillmentTrackingInfoUpdate`, `refundCreate`, `draftOrderCreate`, `draftOrderComplete`, `orderCancel`, `orderMarkAsPaid`, `orderUpdate`, `orderEditBegin/AddVariant/Commit`, `returnCreate`, `customerCreate/Update/Set`, `metafieldsSet`, `metafieldDefinitionCreate`, `metaobjectUpsert`, `translationsRegister`, `paymentTermsCreate`, `catalogCreate/Update`, `companyLocationAssignTaxExemptions`, `webhookSubscriptionCreate`, `bulkOperationRunQuery`, `bulkOperationRunMutation`.
+- Sources: https://shopify.dev/docs/api/admin-graphql/2026-10 (2026-12-02).

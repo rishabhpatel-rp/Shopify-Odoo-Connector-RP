@@ -4,7 +4,8 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 ENV_FILE="${ROOT}/.env.odoo"
-DC="${DOCKER_COMPOSE:-docker-compose}"
+# shellcheck source=scripts/odoo/_compose.sh
+source "${ROOT}/scripts/odoo/_compose.sh"
 
 : > "${ENV_FILE}"
 
@@ -12,7 +13,8 @@ bootstrap_one() {
   local svc="$1" port="$2" db="$3" label="$4"
   echo "== bootstrapping ${label} (${svc}:${port}) ==" >&2
   local out
-  out="$("${DC}" -f "${ROOT}/docker-compose.yml" exec -T "${svc}" odoo shell -d "${db}" < "${ROOT}/scripts/odoo/bootstrap_api_key.py" 2>/dev/null || true)"
+  # stderr kept (odoo logs) but keys are parsed from stdout lines only
+  out="$(odoo_shell "${svc}" "${db}" < "${ROOT}/scripts/odoo/bootstrap_api_key.py" 2>/dev/null || true)"
   local key user
   key="$(printf '%s\n' "${out}" | sed -n 's/^ODOO_API_KEY=//p' | tail -1)"
   user="$(printf '%s\n' "${out}" | sed -n 's/^CONNECTOR_API_USER=//p' | tail -1)"
@@ -24,7 +26,7 @@ bootstrap_one() {
     echo "${label}_ODOO_API_KEY=${key}"
   } >> "${ENV_FILE}"
   if [ -z "${key}" ]; then
-    echo "WARNING: no API key captured for ${label}; check `docker-compose logs ${svc}`" >&2
+    echo "WARNING: no API key captured for ${label}; check: docker compose logs ${svc}" >&2
   fi
 }
 

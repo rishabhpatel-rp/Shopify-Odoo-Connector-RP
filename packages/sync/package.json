@@ -1,1 +1,14 @@
-{"name":"@shopify-odoo/sync","version":"0.0.0","private":true,"type":"module","main":"src/index.ts","types":"src/index.ts","dependencies":{"@shopify-odoo/odoo-client":"0.0.0"}}
+{
+  "name": "@shopify-odoo/sync",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "dependencies": {
+    "@shopify-odoo/core": "0.0.0",
+    "@shopify-odoo/odoo-client": "0.0.0",
+    "@shopify-odoo/shopify-client": "0.0.0",
+    "@shopify-odoo/queue": "0.0.0"
+  }
+}

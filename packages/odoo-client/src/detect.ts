@@ -31,21 +31,23 @@ export async function connect(credentials: OdooCredentials, preferredAdapter?: O
   const adapter = chooseAdapter(major, preferredAdapter);
   const transport = makeTransport(credentials, adapter);
 
-  const capabilities: OdooCapabilities = {
-    version: version.version,
-    major,
-    edition: detectEdition(version),
-    adapter,
-    externalApiAvailable: true,
-    notes: [],
-  };
+  const edition = detectEdition(version);
+  const base = { version: version.version, major, edition, adapter } as const;
 
   try {
     await transport.authenticate();
   } catch (err) {
-    capabilities.externalApiAvailable = false;
-    capabilities.notes.push(err instanceof Error ? err.message : String(err));
+    const capabilities: OdooCapabilities = {
+      ...base,
+      externalApiAvailable: false,
+      notes: [err instanceof Error ? err.message : String(err)],
+    };
+    return { transport, capabilities };
   }
+
+  // authenticated → best-effort full capability detection (§6.3, §22.6); never throws
+  const { detectCapabilities } = await import("./capabilities.js");
+  const capabilities = await detectCapabilities(transport, base);
   return { transport, capabilities };
 }
 
