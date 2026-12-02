@@ -43,6 +43,15 @@ export interface ShopifyOrderView {
   odooModel: "sale.order";
   financialStatus: string;
   note: string | null;
+  /** R6: real totals (string decimal). */
+  totalTax?: string;
+  totalShipping?: string;
+  totalDiscount?: string;
+  shippingTitle?: string | null;
+  /** R6: shopify tax names for TaxMapping match. */
+  taxNames?: string[];
+  /** R6: payment gateway for PaymentMapping. */
+  gateway?: string | null;
 }
 
 function s(v: unknown, fallback = ""): string {

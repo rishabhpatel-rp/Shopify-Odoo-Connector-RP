@@ -28,9 +28,13 @@ products = [
     ("Connector Hoodie", "HOODIE", 49.99, True),
     ("Connector Sticker Pack", "STICKER", 4.99, False),
 ]
+# Odoo 16/17: type='product'. Odoo 18+: type='consu' + is_storable=True.
 storable_vals = {}
 if has_module("stock"):
-    storable_vals = {"type": "product"}
+    if "is_storable" in PTemplate._fields:
+        storable_vals = {"type": "consu", "is_storable": True}
+    else:
+        storable_vals = {"type": "product"}
 
 _TINY_PNG = (
     b"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk"
@@ -64,11 +68,20 @@ for i, wname in enumerate(["Main Warehouse", "Secondary Warehouse", "EU Warehous
     if not Warehouse.search([("name", "=", wname)], limit=1):
         Warehouse.create({"name": wname, "code": "WH%d" % (i + 1)})
 
-# taxes
+# taxes (country_id NOT NULL on account.tax in Odoo 16+)
 Tax = env["account.tax"].sudo()
+company = env.company
+country = company.country_id
+if not country:
+    country = env.ref("base.us", raise_if_not_found=False) or env["res.country"].sudo().search([], limit=1)
+    if country and not company.country_id:
+        company.write({"country_id": country.id})
 for tname, amount in [("Sales Tax 5%", 5.0), ("Sales Tax 10%", 10.0), ("VAT 20%", 20.0)]:
     if not Tax.search([("name", "=", tname)], limit=1):
-        Tax.create({"name": tname, "amount": amount, "type_tax_use": "sale", "amount_type": "percent"})
+        vals = {"name": tname, "amount": amount, "type_tax_use": "sale", "amount_type": "percent"}
+        if country:
+            vals["country_id"] = country.id
+        Tax.create(vals)
 
 # fiscal positions
 Fiscal = env["account.fiscal.position"].sudo()

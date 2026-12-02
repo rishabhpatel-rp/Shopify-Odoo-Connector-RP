@@ -1,0 +1,18 @@
+import type { ActionFunctionArgs } from "react-router";
+import { authenticate } from "../shopify.server";
+import db from "../db.server";
+
+/** app/scopes_update — persist granted scopes; WebhookManager re-registration Phase 1+/§22.4. */
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { payload, session, topic, shop } = await authenticate.webhook(request);
+  const current = (payload as { current?: string[] }).current;
+  if (session && Array.isArray(current)) {
+    await db.session.update({
+      where: { id: session.id },
+      data: { scope: current.join(",") },
+    });
+  }
+  void topic;
+  void shop;
+  return new Response();
+};

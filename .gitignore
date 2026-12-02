@@ -4,6 +4,7 @@ build/
 out/
 .env
 .env.*
+.env.odoo.demo
 !.env.example
 !.env.odoo.example
 .env.odoo
@@ -14,6 +15,9 @@ coverage/
 .turbo/
 .shopify/
 .prisma/
+# React Router generated types (app package)
+.react-router/
+app/.react-router/
 # local scratch
 .tmp/
 playwright-report/

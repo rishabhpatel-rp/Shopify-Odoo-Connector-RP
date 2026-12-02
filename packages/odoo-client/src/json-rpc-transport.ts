@@ -4,6 +4,7 @@ import type { OdooTransport } from "./transport.js";
 import { httpJson } from "./http.js";
 import { fetchWebVersion, joinUrl, normalizeRpcVersion } from "./version.js";
 import { redactString } from "./redact.js";
+import { withRetry } from "./retry.js";
 
 interface JsonRpcResponse {
   jsonrpc?: string;
@@ -28,27 +29,29 @@ export class JsonRpcTransport implements OdooTransport {
   }
 
   async call<T = unknown>(service: "common" | "object" | "db", method: string, args: unknown[]): Promise<T> {
-    const payload = {
-      jsonrpc: "2.0",
-      method: "call",
-      params: { service, method, args },
-      id: ++rpcId,
-    };
-    const { status, body } = await httpJson(this.rpcUrl(), { body: payload });
-    if (status === 401 || status === 403) {
-      throw new OdooError("E_ODOO_AUTH", `Odoo rejected credentials (HTTP ${status})`, { httpStatus: status });
-    }
-    if (status >= 500) {
-      throw new OdooError("E_ODOO_SERVER", `Odoo server error (HTTP ${status})`, { httpStatus: status });
-    }
-    const res = (body ?? {}) as JsonRpcResponse;
-    if (res.error) {
-      const msg = redactString(res.error.message ?? "Odoo RPC error");
-      const isAuth = /authentication|AccessDenied|access denied|session expired/i.test(msg);
-      throw new OdooError(isAuth ? "E_ODOO_AUTH" : "E_ODOO_RPC", msg, { httpStatus: status, cause: res.error.data });
-    }
-    if (status >= 400) throw new OdooError("E_ODOO_HTTP", `Odoo HTTP ${status}`, { httpStatus: status, cause: body });
-    return res.result as T;
+    return withRetry(async () => {
+      const payload = {
+        jsonrpc: "2.0",
+        method: "call",
+        params: { service, method, args },
+        id: ++rpcId,
+      };
+      const { status, body } = await httpJson(this.rpcUrl(), { body: payload });
+      if (status === 401 || status === 403) {
+        throw new OdooError("E_ODOO_AUTH", `Odoo rejected credentials (HTTP ${status})`, { httpStatus: status });
+      }
+      if (status >= 500) {
+        throw new OdooError("E_ODOO_SERVER", `Odoo server error (HTTP ${status})`, { httpStatus: status });
+      }
+      const res = (body ?? {}) as JsonRpcResponse;
+      if (res.error) {
+        const msg = redactString(res.error.message ?? "Odoo RPC error");
+        const isAuth = /authentication|AccessDenied|access denied|session expired/i.test(msg);
+        throw new OdooError(isAuth ? "E_ODOO_AUTH" : "E_ODOO_RPC", msg, { httpStatus: status, cause: res.error.data });
+      }
+      if (status >= 400) throw new OdooError("E_ODOO_HTTP", `Odoo HTTP ${status}`, { httpStatus: status, cause: body });
+      return res.result as T;
+    });
   }
 
   async serverVersion(): Promise<OdooVersionInfo> {

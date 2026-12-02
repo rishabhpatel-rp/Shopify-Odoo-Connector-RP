@@ -4,6 +4,7 @@ import type { OdooTransport } from "./transport.js";
 import { buildMethodCall, parseXmlRpcResponse } from "./xmlrpc-codec.js";
 import { fetchWebVersion, joinUrl, normalizeRpcVersion } from "./version.js";
 import { redactString } from "./redact.js";
+import { withRetry } from "./retry.js";
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
@@ -21,6 +22,10 @@ export class XmlRpcTransport implements OdooTransport {
   }
 
   async callRpc(service: "common" | "object", method: string, params: unknown[]): Promise<unknown> {
+    return withRetry(() => this.callRpcOnce(service, method, params));
+  }
+
+  private async callRpcOnce(service: "common" | "object", method: string, params: unknown[]): Promise<unknown> {
     const url = joinUrl(this.credentials.url, `/xmlrpc/2/${service}`);
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS);
