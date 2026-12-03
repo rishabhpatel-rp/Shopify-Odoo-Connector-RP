@@ -6,7 +6,7 @@ export { customerHandler } from "./customers.js";
 export type { CustomerSyncPayload } from "./customers.js";
 export { orderHandler, buildOrderLinePlaceholders, shopifyViewFromOdooOrder } from "./orders.js";
 export type { OrderSyncPayload, OrderLinePlaceholder } from "./orders.js";
-export { fulfillmentHandler, odooDeliveryToShopifyFulfillment } from "./fulfillment.js";
+export { fulfillmentHandler, odooDeliveryToShopifyFulfillment, filterFulfillableFulfillmentOrders, FULFILLABLE_FULFILLMENT_ORDER_STATUSES } from "./fulfillment.js";
 export type { FulfillmentSyncPayload, ShopifyFulfillmentCreateInput } from "./fulfillment.js";
 export { refundHandler } from "./refunds.js";
 export type { RefundSyncPayload, RefundLineInput } from "./refunds.js";

@@ -23,6 +23,8 @@ interface SyncSettingRow {
   enabled: boolean;
   direction: string;
   schedule: string;
+  pollEnabled?: boolean;
+  dryRun?: boolean;
 }
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -31,7 +33,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const rows = await prisma.syncSetting.findMany({ where: { shopId } });
   const map: Record<string, SyncSettingRow> = {};
   for (const r of rows) {
-    map[r.entity] = { entity: r.entity, enabled: r.enabled, direction: r.direction, schedule: r.schedule ?? "realtime" };
+    const options = (r.options && typeof r.options === "object" && !Array.isArray(r.options) ? r.options : {}) as Record<string, unknown>;
+    map[r.entity] = {
+      entity: r.entity, enabled: r.enabled, direction: r.direction, schedule: r.schedule ?? "realtime",
+      pollEnabled: options["pollEnabled"] === true,
+      dryRun: options["dryRun"] === true,
+    };
   }
   return { settings: map };
 };
@@ -43,11 +50,31 @@ export const action = async ({ request }: ActionFunctionArgs): Promise<ActionRes
   const shopId = session.shop;
   const form = await request.formData();
   const saved: string[] = [];
+  const only = String(form.get("only") ?? "").trim(); // per-entity save
 
   for (const ent of ENTITIES) {
+    if (only && ent.key !== only) continue; // per-entity save: skip others
     const enabled = form.get(`${ent.key}_enabled`) === "on";
     const direction = String(form.get(`${ent.key}_direction`) ?? "odoo_to_shopify");
     const schedule = String(form.get(`${ent.key}_schedule`) ?? "realtime");
+
+    // payout: preserve + set pollEnabled/dryRun options (C3.1/C3.2); never clobber poller cursor.
+    if (ent.key === "payout") {
+      const existing = await prisma.syncSetting.findUnique({ where: { shopId_entity: { shopId, entity: "payout" } } });
+      const prev = (existing?.options && typeof existing.options === "object" && !Array.isArray(existing.options) ? existing.options : {}) as Record<string, unknown>;
+      const options = {
+        ...prev,
+        pollEnabled: form.get("payout_pollEnabled") === "on",
+        dryRun: form.get("payout_dryRun") === "on",
+      };
+      await prisma.syncSetting.upsert({
+        where: { shopId_entity: { shopId, entity: "payout" } },
+        create: { shopId, entity: "payout", enabled, direction, schedule, options },
+        update: { enabled, direction, schedule, options },
+      });
+      saved.push(ent.key);
+      continue;
+    }
 
     await prisma.syncSetting.upsert({
       where: { shopId_entity: { shopId, entity: ent.key } },
@@ -65,7 +92,7 @@ export default function SettingsPage() {
   const actionData = useActionData<typeof action>();
 
   return (
-    <s-page heading="Sync settings">
+    <s-page heading="Sync settings" inlineSize="base">
       {actionData?.ok === true ? (
         <s-banner tone="success">Settings saved for: {actionData.saved.join(", ")}.</s-banner>
       ) : null}
@@ -88,30 +115,37 @@ export default function SettingsPage() {
                   name={`${ent.key}_enabled`}
                   checked={enabled}
                 />
-                <s-select
-                  label="Direction"
-                  name={`${ent.key}_direction`}
-                  value={direction}
-                  options={JSON.stringify(
-                    ent.directions.map((d) => ({
-                      label: d.replace(/_/g, " → ").replace("shopify → to → odoo", "Shopify → Odoo").replace("odoo → to → shopify", "Odoo → Shopify").replace("both", "Both (two-way)"),
-                      value: d,
-                    }))
-                  )}
-                />
-                <s-select
-                  label="Schedule"
-                  name={`${ent.key}_schedule`}
-                  value={schedule}
-                  options={JSON.stringify([
-                    { label: "Real-time (webhooks)", value: "realtime" },
-                    { label: "Every 15 minutes", value: "15min" },
-                    { label: "Hourly", value: "1h" },
-                    { label: "Every 6 hours", value: "6h" },
-                    { label: "Daily (midnight)", value: "daily" },
-                    { label: "Manual only", value: "manual" },
-                  ])}
-                />
+                <s-select label="Direction" name={`${ent.key}_direction`} value={direction}>
+                  {ent.directions.map((d) => (
+                    <s-option key={d} value={d}>
+                      {d.replace(/_/g, " → ").replace("shopify → to → odoo", "Shopify → Odoo").replace("odoo → to → shopify", "Odoo → Shopify").replace("both", "Both (two-way)")}
+                    </s-option>
+                  ))}
+                </s-select>
+                <s-select label="Polling schedule (worker)" name={`${ent.key}_schedule`} value={schedule}>
+                  <s-option value="realtime">Real-time (webhooks)</s-option>
+                  <s-option value="15min">Every 15 minutes</s-option>
+                  <s-option value="1h">Hourly</s-option>
+                  <s-option value="6h">Every 6 hours</s-option>
+                  <s-option value="daily">Daily (midnight)</s-option>
+                  <s-option value="manual">Manual only</s-option>
+                </s-select>
+                <s-badge tone="warning">Schedule enforced when worker is running</s-badge>
+                {ent.key === "payout" ? (
+                  <>
+                    <s-checkbox
+                      label="Poll Shopify Payments payouts (needs payout read scope + protected-data approval)"
+                      name="payout_pollEnabled"
+                      checked={s?.pollEnabled ?? false}
+                    />
+                    <s-checkbox
+                      label="Dry-run balanced journal (no Odoo write)"
+                      name="payout_dryRun"
+                      checked={s?.dryRun ?? false}
+                    />
+                  </>
+                ) : null}
+                <s-paragraph color="subdued">{ent.label} changes are saved with Save all settings.</s-paragraph>
               </s-stack>
             </s-section>
           );

@@ -2,9 +2,133 @@
 
 **Append-only.** Newest at top. **No commits/pushes yet** (user requirement 4; pending owner approval). Branch `phase/0-environment`. This file + `docs/PROJECT_FLOW.md`. 
 
+## [2026-12-03] Implement docs/UX_UI_IMPROVEMENT_PLAN.md
+
+- **modified `app/app/routes/app.tsx`** — Nav IA reduced to 10 primary `s-link` children; Audit/Conflicts/Reports reachable from Dashboard/Status/Logs; Settings label; no wrappers.
+- **modified `app/app/routes/app._index.tsx`** — no `inlineSize="large"`; worker heartbeat; connection badge mapping; reordered checklist; `Queue full sync`; bordered metric cards with `s-box` + links; `listSlot="primary"`; hydration-safe display; `s-empty-state`.
+- **modified `app/app/routes/app.connection.tsx`** — replaced native buttons with `s-button`; hidden `intent`; test/save; prefill; re-test saved; key rotation; disconnect confirmation; status badge; Odoo 16–19 note.
+- **modified `app/app/routes/app.settings.tsx`** — single Save all; removed per-entity native submit; merchant payout wording; `Polling schedule (worker)`.
+- **modified `app/app/routes/app.mappings.tsx`** — `s-button` tabs; Polaris forms; `s-empty-state`; `listSlot="primary"`; same-tab `redirect`; Odoo verify; disable/delete.
+- **modified `app/app/routes/app.records.tsx`** — `listSlot="primary"`; short Shopify id; `s-link` deep links; `s-empty-state`; Sync/Unlink; no raw `<a>`.
+- **modified `app/app/routes/app.logs.tsx`** — `s-table`; `listSlot="primary"`; full messages; time range; preserved filters; Export CSV; Conflicts; `s-empty-state`.
+- **modified `app/app/routes/app.audit.tsx`** — `s-link`; `listSlot="primary"`; `s-empty-state`.
+- **modified `app/app/routes/app.status.tsx`** — overall health; worker active/stopped; jobs pending in app DB; audit/conflicts; `listSlot="primary"`.
+- **modified `app/app/routes/app.imports.tsx`** — `s-date-field`; controlled entity; merchant copy; neutral badge.
+- **modified `app/app/routes/app.matching.tsx`** — `%` + method label; `listSlot="primary"`; unlink; empty `s-empty-state`; no invalid `info` tone.
+- **modified `app/app/routes/app.rules.tsx`** — placeholder example (not prefilled); JSON required; `listSlot="primary"`; removed duplicate settings table; link to Settings.
+- **modified `app/app/routes/app.conflicts.tsx`** — `listSlot="primary"`; removed duplicate error table; link to Logs.
+- **modified `app/app/routes/app.reports.tsx`** — `s-button`; no raw HTML; `inlineSize="small"`.
+- **modified `app/app/globals.d.ts`** — `s-link` `key`/`target`; kept `rel` for App Bridge `rel="home"`; note `s-link rel` is not `noopener`.
+- **kept `app/app/root.tsx`** — hardened 966px CSS; no `inlineSize="large"`.
+- **Verification:** `make verify` PASS; `npm run typecheck --workspace=app` PASS; `npm run build --workspace=app` PASS; `shopify-dev_validate` Polaris v2.0 valid; no raw `<a>`/`<button>`/`s-data-table`/`inlineSize="large"`; no commit.
+
+## [2026-12-03] Batch 6 — Hardening toward ship (Phase 8–11, still AI-alone); no commit
+
+### Phase 8 — CSV reports + import resilience
+- **added `packages/sync/src/csv.ts`** — RFC4180 `toCsv`/`objectsToCsv`, quoting, CRLF, `Date`→ISO, null→empty, **formula-injection defense**.
+- **added `packages/sync/src/reports.ts`** — `syncJobsToCsv`/`syncLogsToCsv`/`entityLinksToCsv`/`conflictsToCsv`/`importRunsToCsv`, `countBy`, `summarize`, `csvResponseHeaders`; row count == input ("reports match DB counts"); no secrets. **added `csv.test.ts`,`reports.test.ts`.**
+- **added `app/app/routes/app.reports.tsx`** + **`app.app.routes/app.reports.csv.tsx`** — `/app/reports` + `GET /app/reports.csv?type=...`, `authenticate.admin`, tenant shopId, `MAX_ROWS=50_000`, `E_REPORT_UNKNOWN_TYPE`. **added `app.reports` nav-safe route.**
+- **added `packages/sync/src/import-runner.ts`** — resumable `ImportRun` `processImport`/`createImportRun`/`pauseImport`/`resumeImport`/`cancelImport`, `ImportStore`, `MemoryImportStore`; per-item+page checkpoint; applied-id **no-duplicate resume**; per-item failure isolation; pause/resume/cancel; shopId; recount; `E_IMPORT_*`. **added `import-runner.test.ts` (import resilience).**
+- **added `app/app/prisma-import-store.server.ts`** `PrismaImportStore`. **modified `app.app.routes/app.imports.tsx`** start/pause/resume/cancel + durable list. 
+- exported CSV/reports/import-runner from `packages/sync/src/index.ts`.
+
+### Phase 9 — companion module scaffold + signed-push + alerts + PERFORMANCE
+- **added `odoo_module/shopify_connector_bridge/**`** `__manifest__.py`,`__init__.py`,`models/`,`controllers/`,`data/ir_cron.xml`,`security/ir.model.access.csv`,`README.md`; `x_shopify_id`+index; `shopify.bridge.queue` retry; `_cron_retry_pending`; signed create/write/unlink; `/shopify_bridge/ping`; `_inherit`; `@api.model_create_multi`; no proprietary. 
+- **added `packages/sync/src/bridge/signed-push.ts`** + test — `verifyBridgePush`, `verifyBridgeSignature`, `signBridgePayload`, `MemoryBridgeReplayStore`, `BridgeReplayStore`, `bridgeModelToEntityType`, `bridgeActionToOperation`, `E_BRIDGE_*`. 
+- **added `app.app.routes/webhooks.bridge.tsx`** `POST /webhooks/bridge` signed-push; `enqueueSyncJob`. 
+- **added** `generateBridgeSecret`/`encryptBridgeSecret`/`decryptBridgeSecret`/`rotateBridgeSecretEnvelope` (`odoo-client`); `OdooConnection.bridgeSecretEnc`.
+- **added `packages/sync/src/alerts.ts`** + test — `AlertDispatcher`, senders, `Alert`, `E_ALERT_*`, `isFailureSpike`/`isQueueStuck`/`isWebhookLag`, `E_ALERT_EMAIL_NOT_CONFIGURED`. 
+- **added `app.app.alerts.server.ts`** `PrismaAlertStore`,`emitAlert`,`emitSyncFailureAlert`; **modified `app.app.sync-runtime.server.ts`** wire alert on sync failure. 
+- **added Prisma `Alert`** + migration. **added `docs/PERFORMANCE.md`.**
+
+### Phase 10 — multi-store/multi-company isolation + public API stubs (no billing)
+- **modified `packages/sync/src/handlers/types.ts`** `HandlerContext.companyId`, `OdooSyncPort.companyId`. **modified `app.app.sync-runtime.server.ts`** per-shop `companyId`, `resolveOdooStoredConnection`. 
+- **added `packages/sync/src/multi-tenant.test.ts`.**
+- **added `packages/sync/src/api-keys.ts`** + test — `hashApiKey`,`generateApiKey`,`constantTimeEqualHex`,`hasScope`,`verifyApiKey`,`RateLimiter`,`E_API_KEY_*`. 
+- **added `app.app.api-key-auth.server.ts`** `PrismaApiKeyStore`,`requireApiKey`,`createApiKey`. **added routes `api.v1.health`/`api.v1.status`/`api.v1.sync-jobs`/`api.v1.webhooks`** (501 stub). **added Prisma `ApiKey`. NO billing.**
+
+### Phase 11 — privacy/uninstall + SSRF + security + Snyk
+- **added `app.app.privacy.server.ts`** `dbPrivacyHooks`,`redactShop`,`deleteCredentials`,`requireShop`. **modified `webhooks.compliance.tsx`,`webhooks.app.uninstalled.tsx`** real hooks + webhook removal (`webhookSubscriptionDelete` validated 2026-10). **added Prisma `PrivacyRequest`.** `E_PRIVACY_*`.
+- **added `app.app.privacy.server.test.ts`.**
+- **added `packages/odoo-client/src/ssrf.ts`** + test (62) — `assertSafeOdooUrl`,`resolveAndAssertSafe`,`isBlockedIp`,`ssrfPolicyFromEnv`,`E_ODOO_SSRF_BLOCKED`; wired `httpJson`+`safeFetch`. **modified `xml-rpc-transport.ts`,`http.ts`,`retry.ts`,`index.ts`.** `E_ODOO_SSRF_BLOCKED`. 
+- **modified `app.app.entry.server.tsx`** Code-injection hardening. 
+- **added `docs/SECURITY.md` draft.** 
+- **Snyk**: `snyk_snyk_sca_scan`,`snyk_snyk_code_scan`,`npx snyk test --all-projects`,`npx snyk code test`,`npm audit`. **added `package.json` overrides** `tinypool@2.1.2`,`deepmerge-ts@8.0.0`,`effect@3.22.1`. 13→7 moderate, no critical/high; HIGH fixed. residual documented. `snyk_snyk_send_feedback`.
+
+### Prisma / infra / docs
+- **modified `prisma/schema.prisma`** `Alert`,`ApiKey`,`PrivacyRequest`. **added `prisma/migrations/20261203090000_batch6_alerts_apikey_privacy`.** `prisma generate`. `prisma validate`. 
+- **modified `vitest.integration.config.ts`** test-only SSRF opt-in env. **fixed `json2-transport.test.ts`** SSRF stub env (pre-existing concurrent test; no logic change). 
+- **fixed pre-existing typecheck** `refunds-partial-cancel.test.ts`,`refunds.ts` (masked by incremental cache), `E_SSRF`. **`make verify` PASS.**
+- **modified `Makefile`** removed duplicate `poll-fulfillment`/`poll-payouts`. 
+- **docs**: `PHASE_REPORT_8/9/10/11`, `PERFORMANCE`, `SECURITY`, `ERROR_CODES`, `VERIFIED_FACTS`, `DECISIONS`, `BLOCKERS`, `PARITY_MATRIX`, `CHANGELOG`.
+- **No commit/push** (req4). No proprietary. No billing. Concurrent additive agent noted.
+
 Format: `### [date] [phase] summary` then bullets `added/modified/removed path — what`.
 
 ---
+
+## [2026-12-03] Batch 2 — Fulfillment + catalog/stock smoke
+
+**Scope:** wire fulfillment poller into worker/scheduler; live Odoo picking→Shopify fulfillment+tracking; live product upsert (2nd sync no duplicate template); live inventory adjust (quant by product+location); live customer email match + delete safety; `shopify-dev_validate` fulfillment ops (2026-10). **No commit/push** (owner not asked).
+
+### Fulfillment poller + scheduler
+- **modified `scripts/pollers/fulfillment-poller.ts`** — extracted exported `runFulfillmentPollOnce` (no top-level side effects; direct-run guard); scans Odoo `stock.picking` `state=done` since per-shop `SyncSetting.options.fulfillmentCursor`; maps order via `EntityLink`(odooModel=sale.order, odooId=sale_id[0]) / `origin` / `sale_id`; **no fake GID**; resolves real `order.fulfillmentOrders`; **filters `FulfillmentOrderStatus` to `OPEN`+`IN_PROGRESS`**; enqueues `source=schedule entityType=fulfillment`; persists cursor; **per-shop error isolation**.
+- **modified `scripts/worker.ts`** — **wired fulfillment poller into worker scheduler** `FULFILLMENT_POLL_INTERVAL_MS` (default 60000, `off`/`0` disable, non-overlapping, once at startup + interval, cleared on shutdown); `parseIntervalMs` exported; `main()` direct-run guard.
+- **added `tests/unit/worker-scheduler.test.ts`**; **added `packages/sync/.../fulfillment.test.ts`** cases (tracking, no-fake-GID, nested userErrors, FO filter).
+- **Makefile** `poll-fulfillment` retained (`make poll-fulfillment`); scheduler in `make worker`.
+
+### Fulfillment handler
+- **modified `packages/sync/src/handlers/fulfillment.ts`** — `FULFILLABLE_FULFILLMENT_ORDER_STATUSES`, `filterFulfillableFulfillmentOrders`; `E_MAPPING_FULFILLMENT_ORDER_MISSING`; `trackingInfo{company number url}` in `fulfillmentCreate`; Odoo `carrier_tracking_ref`→number, `carrier_id`→company; nested + top-level `userErrors`.
+- **Shopify GraphQL `shopify-dev_validate` ✅ 2026-10** for `fulfillmentCreate(FulfillmentInput!)` + `order.fulfillmentOrders`. Recorded `docs/VERIFIED_FACTS.md`.
+- **modified `app/shopify.app.toml` + `docs/SCOPES.md`** — add `read_merchant_managed_fulfillment_orders`,`write_merchant_managed_fulfillment_orders`.
+
+### Catalog / stock / customers (live Odoo 16/17/18/19)
+- **modified `packages/sync/src/handlers/products.ts`** — `templateFromShopify(view, odooMajorVersion)` cross-version `product.template.type` (`product` vs Odoo18+ `consu`+`is_storable`); **2nd sync no duplicate template**.
+- **modified `packages/sync/src/handlers/types.ts` + `packages/sync/src/ports.ts`** — `OdooSyncPort.odooMajorVersion`; `odooSyncPortFromTransport(transport, major)`.
+- **modified `app/app/sync-runtime.server.ts`** — pass `capabilities.major`; fix lint `enqueueSyncJob` re-export.
+- **Inventory** (`packages/sync/src/handlers/inventory.ts` already D2) verified live **quant domain `product_id`+`location_id`, never location-only; `write quantity`; no cross-product writes; `E_MAPPING_LOCATION_MISSING`.**
+- **modified `packages/sync/src/handlers/customers.ts`** — **customers/delete planned + archived (`active=false`) even when unmapped; NEVER create**; match EntityLink→email `=ilike`→phone→create.
+
+### Odoo transport fix (`@shopify-odoo/odoo-client`)
+- **modified `packages/odoo-client/src/json2-transport.ts`** — **Odoo 19 JSON-2 `write` → `{ids, vals}`; `create` → `{vals_list}`; `executeKw` write→`vals`, create→`vals_list`, `callMethod` numeric-id-list→`ids`.** Previously `write` flattened keys → `422 missing required argument 'vals'`. `JsonRpcTransport` (16/17/18) untouched. **added `packages/odoo-client/src/json2-transport.test.ts`.**
+
+### Smoke evidence + docs
+- **added `scripts/smoke/batch2-live-smoke.ts`** — live smoke vs real Odoo: product upsert no-dup, inventory adjust, customer email-match+delete-safety, Odoo picking-done→fulfillment+tracking; spy Shopify FO. `npm` script not required; `npx tsx scripts/smoke/batch2-live-smoke.ts`.
+- **docs** `docs/VERIFIED_FACTS.md` (Batch 2 facts + URLs, live 2026-12-03), `docs/PARITY_MATRIX.md` §7 rows updated (fulfillment/products/inventory/customers/scopes).
+- **`make verify` GREEN**: lint 0 errors, typecheck, unit + integration. **Honest limits:** `fulfillmentCreate` not executed against a live Shopify order in sandbox — app lacks protected-customer-data approval (`ACCESS_DENIED` Order/Customer); GraphQL schema-validated; Odoo side live. Live-Odoo smoke on sandbox required granting `stock.group_stock_user` + `sales_team.group_sale_salesman` to `connector_api` (+Odoo restart) — not a connector change.
+
+---
+
+## [2026-12-03] Dashboard-first app home + UI refresh
+
+- **modified `app/app/routes/_index/route.tsx`** — removed the shop-domain + Log in landing screen; `/` now redirects to `/app` (preserving query params) so the dashboard is the base screen. Shopify auth remains on `/app`.
+- **modified `app/app/routes/app.tsx`** — cleaner App Bridge navigation; `Dashboard` first; clearer labels (`Connection`, `Sync settings`, `Sync status`, etc.).
+- **modified `app/app/routes/app._index.tsx`** — redesigned dashboard: `inlineSize="large"`, page accessory status, primary/secondary actions, store summary, setup checklist, responsive sync-health metric cards, linked-records table, recent-errors table, empty states.
+- **modified `app/app/routes/app.logs.tsx`** — replaced invalid `s-data-table` with `s-table`; dead-letter retry actions rendered as real forms/buttons; `s-select options` replaced with `s-option`; empty state.
+- **modified `app/app/routes/app.mappings.tsx`** — replaced invalid `s-data-table` with `s-table`; `s-empty-state`; numeric fields use `s-number-field`; enabled badges.
+- **modified `app/app/routes/app.audit.tsx`** — replaced invalid `s-data-table` with `s-table`; severity badges.
+- **modified `app/app/routes/app.conflicts.tsx`** — replaced raw paragraphs with tables + empty states.
+- **modified `app/app/routes/app.rules.tsx`** — replaced raw paragraphs with table + empty state + action.
+- **modified `app/app/routes/app.imports.tsx`** — replaced raw paragraphs with table + empty state + status badges.
+- **modified `app/app/routes/app.matching.tsx`** — replaced raw paragraphs with tables + empty states.
+- **modified `docs/VERIFIED_FACTS.md`** — appended Shopify App Home UI facts + validated `OdooConnectorShop` GraphQL (URLs + date 2026-12-03).
+- **modified `app/app/prisma-import-store.server.ts`** — fixed `../db.server` → `./db.server` so production build resolves Prisma client (unblocks `npm run build --workspace=app`; pre-existing untracked file, not part of dashboard UI).
+- **Verification:** `shopify-dev_validate` (`polaris-app-home` v2.0) VALID for `s-page/s-section/s-grid/s-box/s-banner/s-button/s-empty-state/s-table/s-app-nav/s-select/s-option`; `admin` `OdooConnectorShop` VALID. `npm run lint` 0 errors (pre-existing warnings only). NOTE: `npm run build --workspace=app` PASS. `make verify` is blocked at `npm run typecheck` by pre-existing `packages/sync` errors; `npm test` also has 3 pre-existing failures in `packages/sync`. `npm run typecheck --workspace=app` has pre-existing gaps in other app/`packages/sync` files. No commit.
+
+## [2026-12-03] Batch 3 — Refunds + payouts + polling
+
+- **Live refund → Odoo credit note** `packages/sync/src/handlers/refunds.ts` rewritten: raw `refunds/create`→`RefundSyncPayload`; ONE `account.move` `move_type=out_refund` + nested `invoice_line_ids`; per-unit `price_unit` (`subtotal/quantity`, new `refundUnitPrice`); shipping_refund line; `reversed_entry_id` (Odoo invoice via `sale.order.invoice_ids` / payload / shop-scoped EntityLink); `partner_id`; sale `journal_id`; `currency_id`; `ref`; `invoice_origin`; best-effort `action_post` (draft remains on failure); `restock`→`stock.return.picking` when `createReturnPicking` (+`product_id`, honest skip); `cancelMode=before_delivery`→`sale.order.action_cancel` no credit note. Removed separate `account.move.line` creates.
+- **EntityLink resolution** `packages/sync/src/handlers/types.ts` `HandlerContext.resolveEntityLink?`; `app/app/sync-runtime.server.ts` wires shop-scoped `findEntityLink`.
+- **cancel-before-delivery** `packages/sync/src/handlers/orders.ts`: `orders/cancelled`→cancel SO; `triggerOn=paid` no longer blocks cancel; `sale.order.delivery_status='full'`→skip cancel + credit/return note; no partner created on cancel; cancel check before partner resolution.
+- **Payout poller wiring** `scripts/pollers/payout-poller.ts`: validated `ShopifyPaymentsPayouts` (2026-10); PAID only; since `payoutCursor`; idempotent skip `EntityLink(entityType=payout)`; fees/refunds/net lines; `payout.enabled && pollEnabled`; scope gate `read_shopify_payments`/`read_shopify_payments_accounts`/`read_shopify_payments_payouts` + `currentAppInstallation.accessScopes` + env; scope note; cursor persist; **dry-run** (`options.dryRun`, `--dry-run`, `PAYOUT_DRY_RUN`); `make poll-payouts`. Fixed scope name (`read_shopify_payments_payouts`, was `read_shopify_payments`-only) + currency.
+- **Dry-run passthrough** `SyncQueueJobBody.dryRun`; `dispatchSyncJobBody`→`contextFactory(...,{dryRun})`; `buildHandlerContext dryRun`; `enqueueSyncJob dryRun`. Payout handler dry-run returns **balanced** journal (`journalBalanced`).
+- **Payout UI** `app/app/routes/app.settings.tsx`: payout `pollEnabled` + `dryRun`, options preserved (cursor not clobbered).
+- **Odoo `write_date` poller** `packages/sync/src/pollers/odoo-write-date.ts` + `scripts/pollers/odoo-write-date-poller.ts`: Odoo→Shopify entities (product/customer/inventory), `write_date>=cursor`, naive-UTC convert, per-entity cursor `SyncSetting.options.odooWriteDateCursor`, direction filter, shop-scoped idempotent `schedule`, shaped payloads; `make poll-odoo-write-date`.
+- **Fixtures** `packages/sync/src/fixtures/refunds-partial.webhook.json`, `orders-cancelled-before-delivery.webhook.json`.
+- **shopify-dev validate** payouts + `currentAppInstallation.accessScopes` queries VALID 2026-10; **required scopes `read_shopify_payments`/`read_shopify_payments_accounts`**; **scope note**: payments scopes NOT in `app/shopify.app.toml`, protected-data approval BLOCKED-HUMAN (`docs/SCOPES.md`,`docs/BLOCKERS.md`).
+- **Odoo verified** live `fields_get` 16/19 (`account.move`,`account.move.line`,`sale.order.delivery_status`,`stock.return.picking(.line)`,`invoice_ids`,`currency_id`,`action_post`,`action_cancel`,`out_refund`,`write_date`); `docs/VERIFIED_FACTS.md` Batch 3. **`currency_code`→`currency_id`** fix.
+- **Tests** `refunds-partial-cancel.test.ts`, `pollers/odoo-write-date.test.ts`, extended payout/dispatch. `make verify`.
+- **Honest gaps**: live Odoo credit-note `action_post` + return-picking + payout posting NOT verified (no Docker, no sale journal/chart seed, Odoo-19 key 403 on accounting, no Shopify dev store); `reversed_entry_id`-on-create `assumed`; payouts scope + protected-data approval BLOCKED-HUMAN. No commit/push (req4).
 
 ## [2026-12-02] Fix "Unexpected Server Error / Objects are not valid as a React child"
 
@@ -200,3 +324,50 @@ Shopify versioning `2026-10`, scopes, webhooks, topics, privacy, mutations, thro
 - `account.move.action_post`, `account.payment.register`(`amount`,`journal_id`,context active_*), `action_create_payments` exist. `account.payment.register` fields verified. **`account.group_account_manager` + `sales_team.group_sale_manager` needed.**
 - **Full live invoice+payment NOT completed in my sandbox: seeded `make demo-env` Odoo has NO chart-of-accounts + NO bank journal + no income account** (`account.account`=0,`account.journal`=0; `account.chart.template.try_loading` didn't seed). Honest `E_ODOO_MODULE_MISSING`/`E_MAPPING_JOURNAL`. Connector logic + `action_confirm` verified; **invoice/payment need accounting-configured Odoo.**
 
+
+## SYNCO_PARITY_EXECUTION_PLAN — WAVE A (+Wave B core) implemented (this session, uncommitted, `phase/1-skeleton`)
+### Wave A (P0)
+- **A1** `packages/sync/job-body.ts`: `SyncQueueJobBody`,`SyncJobSource`(reuse sync-types),`syncSerializationKey` `shopId:entityType:entityId`. `packages/sync/dispatch-sync-job.ts` `dispatchSyncJobBody` (source routing; webhook→`adaptWebhookPayload(entityType,raw,topic)`; manual/schedule→shaped payload; `!ok`→throw; `E_JOB_UNKNOWN_ENTITY`). `dispatchWebhookJob` refactored→calls it. exported. (+tests). 
+- **A2** `app/app/persistence.server.ts` `enqueueSyncJob` (`recordSyncJobPending`+`getSyncQueue().enqueue`, source, payload, topic, webhookId, operation, idempotencyKey, serializationKey; `syncJobId`). `findEntityLink`. 
+- **A3** `app/app/sync-runtime.server.ts` `dispatchSyncJobPersisted` (mark running→`dispatchSyncJobBody`→`finishSyncJob`+`appendSyncLog`+`upsertEntityLink`; rethrow nack; audit branch; `syncJobId` or `recordSyncJobPending`). **B1/B2 FIXED: removed `source!=='webhook'` filter** in `scripts/worker.ts` + `drainSyncOnce`. `dispatchWebhookJobPersisted` retained. 
+- **A4** `app.records` sync_one/sync_all→`enqueueSyncJob` (was `syncJob.create/createMany`); `app.logs` retry→`enqueueSyncJob` (was DB-only); `app.audit`→`enqueueSyncJob` entityType `audit` (was DB-only); `app.imports` reads. 
+### Wave B core (no duplicates)
+- **B1** `OrderSyncPayload.operation`; `adaptWebhookPayload(entityType,raw,topic?)`; `orderPayloadFromWebhook` `ORDER_TOPIC_OPERATION` (orders/create→create, updated→update, paid→paid, cancelled→cancel, **orders/fulfilled→fulfill_note no-create**).
+- **B2** order handler `client_order_ref` + `searchRead sale.order client_order_ref`; **never create when existing**; cancel→`action_cancel`; paid side-effects on reuse; `findEntityLink`. 
+- **B3** `createInvoice` pre-search `account.move invoice_origin+move_type`; `registerPayment` skip if `payment_state paid/in_payment`.
+### make verify 137→ +Wave A tests **139+6 green, 0 lint errors.**
+
+### Honest NOT-done (Wave A exit / not live-verified)
+- **No live e2e** (needs `DATABASE_URL`,`REDIS_URL`,`ENCRYPTION_MASTER_KEY`,`shopify app dev`+worker+Odoo + Prisma migrate); `make verify`+unit. **Audit** dispatch is a **stub** (`entityType==='audit'` marks done; `AuditRunner` read-only not wired); order `odoo_to_shopify` manual→nack honestly; `dispatchWebhookJobPersisted2` alias unused. **NOT committing.** PARITY_MATRIX §7 not claiming live evidence.
+
+## WAVE C (this session, uncommitted) — C1/C2/C3 honest
+- **C1** `webhook-to-payload.ts` `case "refund"` + `refundPayloadFromWebhook` (refund_line_items→lines, restock map, shipping_refund order_adjustments, currency, order/refund gid); fixture `packages/sync/fixtures/refunds-create.webhook.json`; **B7 fixed** (no longer expects `payload.lines` on raw); cancel→`action_cancel`. (+tests). NOTE: credit-note `account.move.line`/`account_id` + `reversed_entry_id` ordering + `stock.return.picking` need live accounting verify; no proprietary.
+- **C2** `handlers/fulfillment.ts` **B8 removed fake `gid://shopify/FulfillmentOrder/0|1`** → `E_MAPPING_FULFILLMENT_ORDER_MISSING`; **C2.4 nested `userErrors`** (`data.fulfillmentCreate.userErrors`); `FULFILLMENT_CREATE` + `OrderFulfillmentOrders` **shopify-dev_validate VALID 2026-10**; `packages/sync/pollers/fulfillment.ts` (`stock.picking` done + write_date cursor + order/FO resolution + schedule enqueue); `scripts/pollers/fulfillment-poller.ts`; `make poll-fulfillment`. (NOT live; FO scopes not added.)
+- **C3** `scripts/pollers/payout-poller.ts` `pollPayouts` (idempotent `alreadySynced`, dry_run); `make poll-payouts`; existing `payoutHandler` `journalBalanced`. (NOT live; **protected payouts scopes + approval** + accounting + `PayoutLink` + scheduler not wired.)
+### make verify 139→ +Wave C **142+6 green, 0 lint errors.** Honest NOT-done: no live; scopes not added; C2.1 facts record pending; payout GraphQL not run (protected). NOT committing.
+
+## WAVE D complete (this session, uncommitted) — make verify 42+6+1, 0 lint errors
+- **D1** `ProductSyncPayload.operation`; `productPayloadFromWebhook(raw,topic)`; **apply shopify→odoo ONCE (N×N removed)**; upsert `product.template`+`product.product` match `default_code`/name; `write` vs create; **`products/delete`→archive `active=false`/unlink, never create**; `resolveTemplateId`; `productSet` retained + images. (+tests). 
+- **D2** B11: `resolveOdooStockLocationId`(`ctx.mappings.location`+`stock.warehouse.lot_stock_id`); **quant domain `product_id`+`location_id`, single quant, never location-only/all-quants**; `resolveOdooProductId`; `E_MAPPING_*`. (+tests; `inventorySetQuantities` odoo→shopify retained). 
+- **D3** `CustomerSyncPayload.operation`; `customerPayloadFromWebhook(raw,topic)`; `resolvePartnerId` link→email(`=ilike`)→phone→create; **`customers/delete`→archive `active=false`, never create**. (+tests). 
+- Wave-D honest: not live; `ordoo...`; `type='product'` Odoo19 `is_storable` note; **not committing.**
+
+## WAVE E (honest scope, uncommitted) — make verify 44+6+1, 0 lint errors
+- **E2** `packages/sync/rules/engine.ts` `evaluateRule`/`evaluateRules`, `RuleCondition` and/or/not + ops, `RuleAction` (skip/sync/hold/warehouse/team/salesperson/fiscal/journal/add_tag), priority + skip-wins + disabled. (+tests). 
+- **E3** `packages/sync/matching/score.ts` `scoreMatch` SKU1.0/barcode0.98/title-token, `rankCandidates` + autoLink threshold. (+tests). 
+- lint fix `app.status` `pendingCount`→`_pendingCount`. 
+- Honest NOT-done Wave E: E1 mappings completeness + `JournalMapping`/`PricelistMapping`/custom (app.mappings partial; `Tax/Payment/Shipping/LocationMapping` exist); E4 metafields/metaobjects enqueue + `$app` + **scopes**; E5 B2B `requiresPlus`(exists) + companies + **protected scopes**; E6 `ImportRun`+BulkOps; E7 `ConflictRecord`+app.conflicts resolve; E8 i18n; **not live; no Prisma migrate; not committing.**
+
+## Batch 5 — Wave E advanced + Wave F UX (E4/E5/E6/E8 + F1–F5; make verify)
+**E4 Metafields/metaobjects reachable (enqueue + validate GraphQL):** fixed `metafieldsSet` **`$app` namespace** bug (was missing; `APP_METAFIELD_NAMESPACE="$app"` now applied; explicit merchant namespace when mapped); `metaobjectUpsert` uses schema `fields` (not `values`); app-owned `$app` TOML `[product.metafields.app.*]` + `[metaobjects.app.odoo_sync_record]` in `app/shopify.app.toml` (`handle` reserved→`name`); scopes `read_metaobjects,write_metaobjects`; `metafield`+`metaobject` reachable; `packages/sync/metafield-jobs.ts` `buildMetafieldScheduleJob`/`buildMetaobjectScheduleJob`/`appOwnedSyncedAtValue`; **chaining on product sync** app-owned `$app.odoo_synced_at`; schedule reconcile `scripts/pollers/metafield-reconcile.ts` (`make reconcile-metafields`); **`shopify-dev_validate` metafieldsSet + metaobjectUpsert ✅**; tests.
+**E5 B2B Plus-gated:** `b2bHandler` **upsert** `res.partner is_company` + **child location partners** (`parent_id`,`type=delivery`,address,`res.country` resolve; **not bare res.partner only**); **`requiresPlus(plan,"b2b_companies")`** `E_PLUS_REQUIRED`; `companies`+`locations` query **`shopify-dev_validate` ✅**; scopes `read_companies,write_companies`; `scripts/pollers/b2b-poller.ts` (`make sync-b2b`, reads shop.plan, `source=schedule`); **not** `companyCreate` (reads Shopify→Odoo); tests.
+**E6 Historical import start/pause/resume:** reuse resumable `@shopify-odoo/sync` `processImport`; `PrismaImportStore` (`app/import-store.server.ts`, `ImportRun`); **`entityType="import"` worker** `runImportStep`; **Shopify Bulk Operations JSONL** `packages/sync/bulk-operations.ts` (`bulkOperationRunQuery`+`bulkOperations` **`shopify-dev_validate` ✅**, `parseBulkJsonl`, `jsonlFetchPageFactory`, per-entity bulk queries); `bulkJsonl`/`bulkJsonlUrl` + bulk-poll re-enqueue; cursor-paginated `shopifyFetchPage`; `applyImportItem` schedule upsert; **`/app/imports` start/pause/resume/cancel** → `enqueueSyncJob source=schedule`; **`read_all_orders` only >60d + Shopify approval; NOT added**; tests.
+**E8 i18n en/es/de/fr:** `app/i18n.ts` `t()`+`resolveLocale`+`messageKeys`+`localeCatalogs`; `app/locales/{en,es,de,fr}.json` **93 identical keys**; Admin strings extracted + wired (nav/home/connection/imports/status/logs/records); `?locale`/`Accept-Language`/shopLocale→`en`; tests.
+**F1 Home** `/app` setup checklist + health + EntityLink + recent errors + plan (already; verified). **F2 Connection** smoke counts `res.partner`/`product.template` + version/adapter/edition/enterprise + **map-taxes-if-missing** + i18n. **F3 Status/Logs/Records:** queue depth + `WorkerHeartbeat` + per-entity + `E_*`; logs filters + retry **and retry_all→`enqueueSyncJob`** (fixed); records badges + **deep links** + bulk `enqueueSyncJob`. **F4 Nav IA** grouped Setup/Sync/Advanced, **single-level** (Shopify can't nest), `rel="home"`, i18n. **F5 Browser MCP Admin setup path:** `docs/F5_BROWSER_MCP_ADMIN_SETUP.md`; `shopify app config validate` ✅; `shopify app dev` preview ✅; **Polaris `shopify-dev_validate` ✅**; **Playwright→Shopify login wall**; `docs/BLOCKERS.md` B-SHOPIFY-AUTH/B-DOCKER; `make verify`.
+**Pre-existing type fixes to keep `tsc -b` green:** `refunds.ts` `OdooValue[][]` + cancel narrowing; `reports.test.ts` `['x']`; `refunds-partial-cancel.test.ts` typed mocks; `bridge/signed-push.ts` exactOptionalPropertyTypes; `index.ts` disambiguate `odooWriteDateSince`.
+**CLI:** `make reconcile-metafields`, `make sync-b2b`. **Scopes:** `read_metaobjects,write_metaobjects`,`read_companies,write_companies`; `read_merchant_managed_*`(C2 auto); docs/SCOPES. **docs/VERIFIED_FACTS.md** Batch-5 (2026-12-03; shopify-dev 2026-10). **No commit/push.**
+
+## Batch 1 — Live MVP proof (critical path; `make verify` green)
+- **Fix:** `app/app/sync-runtime.server.ts` `dispatchSyncJobPersisted` `direction: body.direction ?? "bidirectional"`. **Fix:** `app/app/api-key-auth.server.ts` `../db.server`→`./db.server`. **Removed** `[metaobjects.app.odoo_sync_record]` (`handle` reserved; `shopify app dev` restart). `scripts/odoo/bootstrap-coa.ts` **new** idempotent Odoo CoA + bank journal + payment/suspense company accounts.
+- **Lint baseline** (not regressions): `api.v1.health` `_args`; `fulfillment.test` `type vi`; `multi-tenant` `_b`; `batch2-live-smoke` `_modern`; `json2-transport.test` `vi.stubEnv` scoped + `unstubAllEnvs`.
+- **Docs:** `docs/BATCH1_LIVE_MVP_PROOF.md`; `docs/PARITY_MATRIX.md` §7 Batch-1 + order rows; `docs/VERIFIED_FACTS.md`; `docs/BLOCKERS.md`. **Restored** `docs/SYNCO_PARITY_EXECUTION_PLAN.md` (`git restore`). **No commit/push.**

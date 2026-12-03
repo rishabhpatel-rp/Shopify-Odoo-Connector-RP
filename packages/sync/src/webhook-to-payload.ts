@@ -3,16 +3,18 @@ import type { CustomerSyncPayload } from "./handlers/customers.js";
 import type { InventorySyncPayload } from "./handlers/inventory.js";
 import type { ShopifyProductView, ShopifyCustomerView, ShopifyInventoryView, ShopifyOrderView } from "./mapping.js";
 import type { OrderSyncPayload } from "./handlers/orders.js";
+import type { RefundSyncPayload } from "./handlers/refunds.js";
 import type { SyncEntityType } from "./handlers/types.js";
 
 /** W1/W2/W3: adapt a raw Shopify webhook payload to the entity handler payload. */
-export function adaptWebhookPayload(entityType: SyncEntityType, raw: Record<string, unknown>): unknown {
+export function adaptWebhookPayload(entityType: SyncEntityType, raw: Record<string, unknown>, topic?: string): unknown {
   switch (entityType) {
-    case "product": return productPayloadFromWebhook(raw);
-    case "customer": return customerPayloadFromWebhook(raw);
+    case "product": return productPayloadFromWebhook(raw, topic);
+    case "customer": return customerPayloadFromWebhook(raw, topic);
     case "inventory": return inventoryPayloadFromWebhook(raw);
-    case "order": return orderPayloadFromWebhook(raw);
-    default: return raw; // refund/fulfillment/etc: handler-specific shaping (W5-W6)
+    case "order": return orderPayloadFromWebhook(raw, topic);
+    case "refund": return refundPayloadFromWebhook(raw);
+    default: return raw; // fulfillment/etc: handler-specific shaping (Wave C2)
   }
 }
 
@@ -55,31 +57,51 @@ export function shopifyProductViewFromWebhook(raw: Record<string, unknown>): Sho
   };
 }
 
-function productPayloadFromWebhook(raw: Record<string, unknown>): ProductSyncPayload {
+function productPayloadFromWebhook(raw: Record<string, unknown>, topic?: string): ProductSyncPayload {
   return {
     direction: "shopify_to_odoo",
     shopifyProduct: shopifyProductViewFromWebhook(raw),
+    operation: (topic ?? "").toLowerCase().endsWith("delete") ? "delete" : ((topic ?? "").toLowerCase().endsWith("create") ? "create" : "update"),
     ...(gid("Product", raw) ? { shopifyProductGid: gid("Product", raw)! } : {}),
   };
 }
 
 export function shopifyCustomerViewFromWebhook(raw: Record<string, unknown>): ShopifyCustomerView {
   const addr = (raw["default_address"] ?? raw["defaultAddress"]) as Record<string, unknown> | undefined;
+  const address = addr
+    ? {
+        address1: addr["address1"] ? s(addr["address1"]) : addr["address_1"] ? s(addr["address_1"]) : null,
+        address2: addr["address2"] ? s(addr["address2"]) : addr["address_2"] ? s(addr["address_2"]) : null,
+        city: addr["city"] ? s(addr["city"]) : null,
+        province: addr["province"] ? s(addr["province"]) : null,
+        zip: addr["zip"] ? s(addr["zip"]) : null,
+        countryCode: addr["country_code"]
+          ? s(addr["country_code"])
+          : addr["countryCode"]
+            ? s(addr["countryCode"])
+            : addr["countryCodeV2"]
+              ? s(addr["countryCodeV2"])
+              : null,
+        phone: addr["phone"] ? s(addr["phone"]) : null,
+      }
+    : null;
   return {
     firstName: s(raw["first_name"] ?? raw["firstName"]),
     lastName: s(raw["last_name"] ?? raw["lastName"]),
     email: raw["email"] ? s(raw["email"]) : null,
     phone: raw["phone"] ? s(raw["phone"]) : null,
     company: addr?.["company"] ? s(addr["company"]) : null,
+    address,
     odooId: null,
     odooModel: "res.partner",
   };
 }
 
-function customerPayloadFromWebhook(raw: Record<string, unknown>): CustomerSyncPayload {
+function customerPayloadFromWebhook(raw: Record<string, unknown>, topic?: string): CustomerSyncPayload {
   return {
     direction: "shopify_to_odoo",
     shopifyCustomer: shopifyCustomerViewFromWebhook(raw),
+    operation: (topic ?? "").toLowerCase().endsWith("delete") ? "delete" : ((topic ?? "").toLowerCase().endsWith("create") ? "create" : "update"),
     ...(gid("Customer", raw) ? { shopifyCustomerGid: gid("Customer", raw)! } : {}),
   };
 }
@@ -145,13 +167,44 @@ function taxNames(raw: Record<string, unknown>): string[] {
   return [...out];
 }
 
-function orderPayloadFromWebhook(raw: Record<string, unknown>): OrderSyncPayload {
+const ORDER_TOPIC_OPERATION: Record<string, "create" | "update" | "paid" | "cancel" | "fulfill_note"> = {
+  "orders/create": "create", "orders_create": "create",
+  "orders/updated": "update", "orders_updated": "update",
+  "orders/paid": "paid", "orders_paid": "paid",
+  "orders/cancelled": "cancel", "orders_cancelled": "cancel",
+  "orders/fulfilled": "fulfill_note", "orders_fulfilled": "fulfill_note",
+};
+
+function orderPayloadFromWebhook(raw: Record<string, unknown>, topic?: string): OrderSyncPayload {
   const shopifyOrder = shopifyOrderViewFromWebhook(raw);
-  const paid = shopifyOrder.financialStatus.toLowerCase() === "paid";
+  const paid = shopifyOrder.financialStatus.toLowerCase() === "paid" || ORDER_TOPIC_OPERATION[(topic ?? "").toLowerCase()] === "paid";
+  const operation = ORDER_TOPIC_OPERATION[(topic ?? "").toLowerCase()];
   return {
     direction: "shopify_to_odoo",
     shopifyOrder,
     paid,
+    ...(operation ? { operation } : {}),
     ...(gid("Order", raw) ? { shopifyOrderGid: gid("Order", raw)! } : {}),
+  };
+}
+
+/** Wave C1: raw Shopify `refunds/create` → RefundSyncPayload. */
+export function refundPayloadFromWebhook(raw: Record<string, unknown>): RefundSyncPayload {
+  const items = Array.isArray(raw["refund_line_items"]) ? (raw["refund_line_items"] as Array<Record<string, unknown>>) : [];
+  const adjustments = Array.isArray(raw["order_adjustments"]) ? (raw["order_adjustments"] as Array<Record<string, unknown>>) : [];
+  const shipping = adjustments.find((a) => s(a["kind"]) === "shipping_refund");
+  const orderId = raw["order_id"] ?? raw["orderId"];
+  return {
+    direction: "shopify_to_odoo",
+    ...(gid("Refund", raw) ? { shopifyRefundGid: gid("Refund", raw)! } : {}),
+    ...(orderId != null ? { shopifyOrderGid: `gid://shopify/Order/${s(orderId)}` } : {}),
+    lines: items.map((li) => ({
+      quantity: Number(li["quantity"] ?? 0) || 0,
+      amount: s(li["subtotal"] ?? li["total"] ?? li["total_tax"] ?? "0"),
+      restock: li["restock_type"] === "cancel" || li["restock_type"] === "return" || Boolean(li["restock"]),
+      ...(li["line_item_id"] != null ? { shopifyLineItemGid: `gid://shopify/LineItem/${s(li["line_item_id"])}` } : {}),
+    })),
+    ...(shipping ? { shippingRefund: s(shipping["amount"]).replace(/^-/, "") } : {}),
+    currencyCode: s(raw["currency"] ?? raw["currencyCode"], "USD"),
   };
 }

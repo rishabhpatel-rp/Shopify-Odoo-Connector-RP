@@ -2,7 +2,6 @@ import type { JobQueue, QueueJobBody } from "@shopify-odoo/queue";
 import type { SyncEntityType } from "./handlers/types.js";
 import type { HandlerContext, HandlerResult, EntitySyncHandler } from "./handlers/types.js";
 import { webhookToJobBody, type WebhookJobBody } from "./webhook-to-job.js";
-import { adaptWebhookPayload } from "./webhook-to-payload.js";
 
 /** Provides a fully-wired HandlerContext for a shop (decrypted Odoo + Shopify ports + settings + log). */
 export type HandlerContextFactory = (shopId: string, entityType: SyncEntityType) => Promise<HandlerContext>;
@@ -26,13 +25,23 @@ export async function dispatchWebhookJob(
   shopId: string,
   deps: DispatchDeps,
 ): Promise<DispatchOutcome> {
-  const ctx = await deps.contextFactory(shopId, body.entityType);
-  const result = await deps.registry.run(body.entityType, ctx, adaptWebhookPayload(body.entityType, body.payload));
-  if (!result.ok) {
-    // handler reported errors but didn't throw; treat as retryable failure for nack
-    throw new Error(`handler ${body.entityType} failed: ${(result.errors ?? []).join("; ") || "unknown"}`);
-  }
-  return { ok: true, result, webhookId: body.webhookId };
+  // Wave A1: delegate to unified dispatchSyncJobBody (one code path).
+  const { dispatchSyncJobBody } = await import("./dispatch-sync-job.js");
+  const out = await dispatchSyncJobBody(
+    {
+      source: "webhook",
+      entityType: body.entityType,
+      entityId: body.entityId,
+      direction: "shopify_to_odoo",
+      payload: body.payload,
+      ...(body.topic ? { topic: body.topic } : {}),
+      webhookId: body.webhookId,
+      ...(body.triggeredAt ? { triggeredAt: body.triggeredAt } : {}),
+    },
+    shopId,
+    deps,
+  );
+  return { ok: true, result: out.result!, webhookId: body.webhookId };
 }
 
 /** W0: push a verified webhook onto the queue (per-record serialization). */

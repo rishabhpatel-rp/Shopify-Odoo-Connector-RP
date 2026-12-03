@@ -1,12 +1,14 @@
 import type { EntitySyncHandler, HandlerPlannedWrite, HandlerResult } from "./types.js";
 
-/** App-owned metafield values use namespace $app (custom-data best practice). */
+/** App-owned metafield values use namespace $app (custom-data best practice; shopify.dev custom-data). */
 export const APP_METAFIELD_NAMESPACE = "$app";
 
 export interface MetafieldSyncValue {
   ownerId: string;
   key: string;
   value: string;
+  /** Shopify metafield namespace. Default `$app` (app-owned). Merchant namespaces allowed when mapped. */
+  namespace?: string;
   type?: string;
   /** Merchant-mapped Odoo field name when syncing to Odoo. */
   odooField?: string;
@@ -82,6 +84,8 @@ export const metafieldHandler: EntitySyncHandler<MetafieldSyncPayload> = {
         ownerId: v.ownerId,
         key: v.key,
         value: v.value,
+        // App-owned `$app` namespace by default; explicit merchant namespace only when mapped.
+        namespace: v.namespace ?? APP_METAFIELD_NAMESPACE,
         type: v.type ?? "single_line_text_field",
       }));
       const res = await ctx.shopify.graphql(METAFIELDS_SET, { metafields });

@@ -1,5 +1,6 @@
 # Synco Capability Parity + UI/UX — Detailed Execution Plan (AI Handoff)
 
+
 > **Audience:** Any engineer or AI agent with **zero prior chat context**.  
 > **REQUIRED:** Follow tasks in order within each wave. Do not skip Wave A.  
 > **Do NOT** copy Synco / OdooSyncO proprietary code, branding, copy, or assets (rule 0.6 in `SHOPIFY_ODOO_CONNECTOR_MASTER_PLAN_V3.md`). Target = **public listing capability parity** + polished Polaris UX on **our** codebase.  

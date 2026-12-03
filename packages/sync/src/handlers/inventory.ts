@@ -1,6 +1,6 @@
 import type { OdooRecord } from "@shopify-odoo/odoo-client";
 import { odooStockToShopifyInventory, type ShopifyInventoryView } from "../mapping.js";
-import type { EntitySyncHandler, HandlerContext, HandlerPlannedWrite, HandlerResult } from "./types.js";
+import type { EntitySyncHandler, HandlerContext, HandlerPlannedWrite, HandlerResult, OdooSyncPort } from "./types.js";
 import { INVENTORY_SET_QUANTITIES_MUTATION, inventorySetQuantitiesInput } from "../operations.js";
 
 export interface InventorySyncPayload {
@@ -167,8 +167,13 @@ export const inventoryHandler: EntitySyncHandler<InventorySyncPayload> = {
       // R7: write stock.quant.quantity at the mapped Odoo location; no silent no-op.
       const locationId = await resolveOdooStockLocationId(ctx, payload);
       if (locationId == null) throw new Error("E_MAPPING_LOCATION_MISSING: no Odoo warehouse mapped (LocationMapping)");
-      const quantIds = (await ctx.odoo.searchRead("stock.quant", [["location_id", "=", locationId]], ["id"], 100)).map((q) => q["id"]).filter((id): id is number => typeof id === "number");
-      await ctx.odoo.write("stock.quant", quantIds, { quantity: payload.shopifyLevel.available });
+      // Wave D2 (B11): target ONE quant; domain includes product_id + location_id; never location-only / all-quants.
+      const productId = await resolveOdooProductId(ctx.odoo, payload);
+      if (productId == null) throw new Error("E_MAPPING_*: no Odoo product for inventory_item; cannot adjust safely");
+      const quantRows = await ctx.odoo.searchRead("stock.quant", [["product_id", "=", productId], ["location_id", "=", locationId]], ["id"], 1);
+      const quantId = quantRows[0]?.["id"];
+      if (typeof quantId !== "number") throw new Error("E_MAPPING_LOCATION_MISSING: no stock.quant for product_id+location_id");
+      await ctx.odoo.write("stock.quant", [quantId], { quantity: payload.shopifyLevel.available });
       writesApplied += 1;
     }
 
@@ -181,3 +186,10 @@ export const inventoryHandler: EntitySyncHandler<InventorySyncPayload> = {
     };
   },
 };
+
+/** Wave D2: inventory_item → Odoo product.template/product id via SKU/EntityLink. */
+async function resolveOdooProductId(odoo: OdooSyncPort, payload: InventorySyncPayload): Promise<number | null> {
+  const explicit = (payload as { odooProductId?: number }).odooProductId; if (typeof explicit === "number") return explicit;
+  const sku = payload.shopifyLevel?.inventoryItemSku ?? null; if (!sku) return null;
+  const r = await odoo.searchRead("product.product", [["default_code", "=", sku]], ["id"], 1); const id = r[0]?.["id"]; return typeof id === "number" ? id : null;
+}

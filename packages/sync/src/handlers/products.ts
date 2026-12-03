@@ -1,6 +1,7 @@
 import type { OdooRecord } from "@shopify-odoo/odoo-client";
 import { createHash } from "node:crypto";
 import { odooProductToShopify, type ShopifyProductView } from "../mapping.js";
+import { evaluateRules } from "../rules/engine.js";
 import type { ProductSyncSettings } from "../settings.js";
 import { PRODUCT_SET_MUTATION, STAGED_UPLOADS_CREATE_MUTATION, productSetInputFromView } from "../operations.js";
 import type { HandlerContext, HandlerPlannedWrite, HandlerResult, EntitySyncHandler } from "./types.js";
@@ -19,6 +20,8 @@ export interface ProductSyncPayload {
   odooVariants?: OdooRecord[];
   shopifyProduct?: ShopifyProductView;
   shopifyProductGid?: string;
+  /** Wave D1: create | update | delete */
+  operation?: "create" | "update" | "delete";
 }
 
 function withOwnershipHash(result: HandlerResult, ownershipHash: string | undefined): HandlerResult {
@@ -39,14 +42,17 @@ export function computeProductOwnershipHash(view: ShopifyProductView, master: Pr
   return createHash("sha256").update(canonical).digest("hex").slice(0, 16);
 }
 
-function templateFromShopify(view: ShopifyProductView): OdooRecord {
+function templateFromShopify(view: ShopifyProductView, odooMajorVersion?: number): OdooRecord {
+  // Odoo 18+ renamed `type:"product"` → `type:"consu"` + `is_storable`; `type:"product"` 422s on 18/19.
+  const modern = odooMajorVersion !== undefined && odooMajorVersion >= 18;
   return {
     name: view.title,
     default_code: view.sku ?? false,
     list_price: Number.parseFloat(view.price) || 0,
     sale_ok: view.status === "ACTIVE",
     active: view.status !== "ARCHIVED",
-    type: "product",
+    type: modern ? "consu" : "product",
+    ...(modern ? { is_storable: true } : {}),
   };
 }
 
@@ -123,22 +129,12 @@ async function applyProductWrites(
   payload: ProductSyncPayload,
   planned: HandlerPlannedWrite[],
   syncImages = false,
-): Promise<number> {
+): Promise<{ applied: number; odooId?: string; odooModel?: string }> {
   let applied = 0;
+  let odooId: string | undefined;
+  let odooModel: string | undefined;
   for (const w of planned) {
     if (w.action.startsWith("policy:")) continue;
-    if (w.system === "odoo" && payload.direction === "shopify_to_odoo" && payload.shopifyProduct) {
-      if (w.model === "product.template") {
-        await ctx.odoo.create("product.template", templateFromShopify(payload.shopifyProduct));
-        applied += 1;
-      } else if (w.model === "product.product") {
-        const variants = variantsFromShopify(payload.shopifyProduct);
-        for (const v of variants) {
-          await ctx.odoo.create("product.product", v);
-          applied += 1;
-        }
-      }
-    }
     if (w.system === "shopify" && payload.direction === "odoo_to_shopify" && payload.odooTemplate) {
       const view = odooProductToShopify(payload.odooTemplate, payload.odooVariants ?? []);
       const input = productSetInputFromView(view, payload.shopifyProductGid ?? null);
@@ -154,9 +150,97 @@ async function applyProductWrites(
       const errs = result.data?.productSet?.userErrors ?? [];
       if (errs.length > 0) throw new Error(`productSet userErrors: ${errs.map((e) => e.message).join("; ")}`);
       applied += 1;
+      if (typeof payload.odooTemplate["id"] === "number") {
+        odooId = String(payload.odooTemplate["id"]);
+        odooModel = "product.template";
+      }
     }
   }
-  return applied;
+  // Wave D1: shopify→odoo ONCE (fix N×N); upsert template+variants; delete→archive never create.
+  if (payload.direction === "shopify_to_odoo" && payload.shopifyProduct) {
+    const r = await applyShopifyToOdoo(ctx, payload);
+    applied += r.applied;
+    if (r.templateId != null) {
+      odooId = String(r.templateId);
+      odooModel = "product.template";
+    }
+  }
+  if (odooId && odooModel) return { applied, odooId, odooModel };
+  return { applied };
+}
+
+async function resolveTemplateId(ctx: HandlerContext, view: ShopifyProductView): Promise<number | null> {
+  // Prefer EntityLink / hydrated odooId — name/SKU match can hit the wrong template.
+  if (typeof view.odooId === "number" && Number.isFinite(view.odooId)) return view.odooId;
+  const sku = view.sku ?? view.variants.find((v) => v.sku)?.sku ?? null;
+  if (sku) { const r = await ctx.odoo.searchRead("product.template", [["default_code", "=", sku]], ["id"], 1); const id = r[0]?.["id"]; if (typeof id === "number") return id; }
+  const r = await ctx.odoo.searchRead("product.template", [["name", "=", view.title]], ["id"], 1); const id = r[0]?.["id"];
+  return typeof id === "number" ? id : null;
+}
+
+/** On update, never send type/is_storable — Odoo UserError if stock moves reserve the product. */
+function templateValsForUpdate(vals: OdooRecord): OdooRecord {
+  const next: OdooRecord = { ...vals };
+  delete next["type"];
+  delete next["is_storable"];
+  return next;
+}
+
+async function applyShopifyToOdoo(
+  ctx: HandlerContext,
+  payload: ProductSyncPayload,
+): Promise<{ applied: number; templateId: number | null }> {
+  const view = payload.shopifyProduct!;
+  if (payload.operation === "delete") { // D1.3 never create
+    const id = await resolveTemplateId(ctx, view);
+    if (id == null) return { applied: 0, templateId: null };
+    if (ctx.settings.product.archiveOnUnlink) {
+      await ctx.odoo.write("product.template", [id], { active: false });
+      return { applied: 1, templateId: id };
+    }
+    return { applied: 0, templateId: id };
+  }
+  const templateVals = templateFromShopify(view, ctx.odoo.odooMajorVersion);
+  const existingId = await resolveTemplateId(ctx, view);
+  let templateId: number; let applied = 0;
+  if (existingId != null) {
+    await ctx.odoo.write("product.template", [existingId], templateValsForUpdate(templateVals));
+    templateId = existingId;
+    applied += 1;
+  }
+  else { templateId = await ctx.odoo.create("product.template", templateVals); applied += 1; }
+  for (const v of variantsFromShopify(view)) { // variants once, match by sku; no N×N
+    let vid: number | undefined;
+    if (v["default_code"]) {
+      const vr = await ctx.odoo.searchRead(
+        "product.product",
+        [["default_code", "=", v["default_code"]], ["product_tmpl_id", "=", templateId]],
+        ["id"],
+        1,
+      );
+      if (typeof vr[0]?.["id"] === "number") vid = vr[0]["id"] as number;
+    }
+    // Single-variant templates: SKU rename must update the existing row, not create
+    // (Odoo unique on product_tmpl_id+combination_indices).
+    if (vid == null) {
+      const siblings = await ctx.odoo.searchRead(
+        "product.product",
+        [["product_tmpl_id", "=", templateId]],
+        ["id"],
+        2,
+      );
+      if (siblings.length === 1 && typeof siblings[0]?.["id"] === "number") {
+        vid = siblings[0]["id"] as number;
+      }
+    }
+    if (typeof vid === "number") {
+      await ctx.odoo.write("product.product", [vid], { ...v, product_tmpl_id: templateId });
+    } else {
+      await ctx.odoo.create("product.product", { ...v, product_tmpl_id: templateId });
+    }
+    applied += 1;
+  }
+  return { applied, templateId };
 }
 
 /** R8: Odoo `image_1920` (base64) → stagedUploadsCreate IMAGE → POST binary → `resourceUrl`. */
@@ -200,6 +284,16 @@ export const productHandler: EntitySyncHandler<ProductSyncPayload> = {
       };
     }
 
+    // Wave E2: apply per-shop product rules; `skip` short-circuits.
+    const productRules = ctx.rules ?? [];
+    if (productRules.length > 0) {
+      const ruleData = payload.shopifyProduct ?? payload.odooTemplate ?? payload;
+      const actions = evaluateRules(productRules, ruleData);
+      if (actions.some((a) => a.type === "skip")) {
+        return { ok: true, entityType: "product", dryRun: ctx.dryRun, writesPlanned: [], writesApplied: 0, skipped: true, skipReason: "rule: skip" };
+      }
+    }
+
     const { planned, ownershipHash } = planProductWrites(payload, settings);
     if (planned.length === 0) {
       return {
@@ -241,14 +335,15 @@ export const productHandler: EntitySyncHandler<ProductSyncPayload> = {
       );
     }
 
-    const writesApplied = await applyProductWrites(ctx, payload, planned, settings.syncImages);
+    const writeResult = await applyProductWrites(ctx, payload, planned, settings.syncImages);
     return withOwnershipHash(
       {
         ok: true,
         entityType: "product",
         dryRun: false,
         writesPlanned: planned,
-        writesApplied,
+        writesApplied: writeResult.applied,
+        ...(writeResult.odooId ? { odooId: writeResult.odooId, odooModel: writeResult.odooModel } : {}),
       },
       ownershipHash,
     );

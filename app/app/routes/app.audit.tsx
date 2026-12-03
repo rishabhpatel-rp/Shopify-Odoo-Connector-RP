@@ -1,8 +1,10 @@
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { Form, useActionData, useLoaderData, useRouteError } from "react-router";
+import { Form, useActionData, useLoaderData, useRevalidator, useRouteError } from "react-router";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import prisma from "../db.server";
+import { enqueueSyncJob } from "../persistence.server";
+import { useEffect } from "react";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { session } = await authenticate.admin(request);
@@ -35,19 +37,28 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         findings: [],
       },
     });
-    // Enqueue as a special sync job
-    await prisma.syncJob.create({
-      data: {
-        shopId,
-        entityType: "audit",
-        entityId: run.id,
-        direction: "read_only",
-        status: "pending",
-        source: "manual",
-        idempotencyKey: `audit:${shopId}:${run.id}`,
-      },
+    // Wave A4.3: enqueue audit job (entityType "audit"; worker → AuditRunner read-only). Was DB-only.
+    await enqueueSyncJob({
+      shopId,
+      entityType: "audit",
+      entityId: run.id,
+      direction: "read_only",
+      source: "manual",
+      payload: { type: "audit", runId: run.id, mode: "read_only" },
+      idempotencyKey: `audit:${shopId}:${run.id}`,
     });
     return { ok: true, message: `Audit run ${run.id} started (read-only — no data will be written).` };
+  }
+
+  // cancel a pending/running audit
+  if (intent === "cancel_audit") {
+    const runId = String(form.get("runId") ?? "");
+    const run = await prisma.auditRun.findFirst({ where: { id: runId, shopId } });
+    if (!run) return { ok: false, message: "Audit run not found." };
+    if (run.status === "pending" || run.status === "running") {
+      await prisma.auditRun.update({ where: { id: runId }, data: { status: "cancelled" } });
+    }
+    return { ok: true, message: `Audit ${runId} cancelled.` };
   }
 
   return { ok: false, message: "Unknown intent." };
@@ -63,9 +74,17 @@ type AuditFinding = {
 export default function AuditPage() {
   const { runs } = useLoaderData<typeof loader>();
   const actionData = useActionData<typeof action>();
+  const revalidator = useRevalidator();
+  const running = runs.some((r) => r.status === "pending" || r.status === "running");
+  useEffect(() => {
+    if (!running) return;
+    const id = setInterval(() => { if (revalidator.state === "idle") revalidator.revalidate(); }, 3000);
+    return () => clearInterval(id);
+  }, [running, revalidator]);
 
   return (
     <s-page heading="Audit — read-only first-sync review">
+      <s-button slot="secondary-actions" variant="secondary" href="/app/reports.csv?type=conflicts">Download findings CSV</s-button>
       <s-section heading="About the audit">
         <s-paragraph>
           The audit reads both Shopify and Odoo without writing anything. It checks for:
@@ -88,7 +107,9 @@ export default function AuditPage() {
       {/* Previous audit runs */}
       {runs.length === 0 ? (
         <s-section heading="No audit runs yet">
-          <s-paragraph>Click "Start read-only audit" above to run your first audit.</s-paragraph>
+          <s-empty-state heading="No audit runs yet">
+            <s-text slot="subheading">Run a read-only audit before enabling live sync.</s-text>
+          </s-empty-state>
         </s-section>
       ) : (
         runs.map((run) => {
@@ -98,9 +119,12 @@ export default function AuditPage() {
           const summary = run.summary as Record<string, unknown>;
 
           return (
-            <s-section key={run.id} heading={`Audit ${run.id.slice(0, 8)} · ${run.status} · ${new Date(run.createdAt).toLocaleString()}`}>
+            <s-section key={run.id} heading={`Audit ${run.id.slice(0, 8)} · ${run.status}`}>
               {run.status === "pending" || run.status === "running" ? (
-                <s-banner tone="info">Audit is {run.status}… refresh to check progress.</s-banner>
+                <>
+                  <s-banner tone="info">Audit is {run.status}… refresh to check progress.</s-banner>
+                  <Form method="post" style={{ display: "inline" }}><input type="hidden" name="intent" value="cancel_audit" /><input type="hidden" name="runId" value={run.id} /><s-button type="submit" variant="secondary">Cancel audit</s-button></Form>
+                </>
               ) : null}
               {run.status === "completed" ? (
                 <s-banner tone="success">
@@ -114,18 +138,22 @@ export default function AuditPage() {
               ) : null}
 
               {findings.length > 0 ? (
-                <s-data-table
-                  column-content-types={JSON.stringify(["text", "text", "text", "text"])}
-                  headings={JSON.stringify(["Severity", "Entity", "Type", "Message"])}
-                  rows={JSON.stringify(
-                    findings.map((f) => [
-                      f.severity.toUpperCase(),
-                      f.entity ?? "—",
-                      f.type,
-                      f.message.slice(0, 150),
-                    ])
-                  )}
-                />
+                <>
+                  <s-paragraph><s-link href={`/app/reports.csv?type=audit-findings&runId=${run.id}`}>Export findings CSV</s-link></s-paragraph>
+                  <s-table>
+                  <s-table-header-row><s-table-header listSlot="primary">Severity</s-table-header><s-table-header>Entity</s-table-header><s-table-header>Type</s-table-header><s-table-header>Message</s-table-header></s-table-header-row>
+                  <s-table-body>
+                    {findings.map((f, index) => (
+                      <s-table-row key={`${run.id}-${index}`}>
+                        <s-table-cell><s-badge tone={f.severity === "error" ? "critical" : f.severity === "warning" ? "warning" : "neutral"}>{f.severity}</s-badge></s-table-cell>
+                        <s-table-cell>{f.entity ?? "—"}</s-table-cell>
+                        <s-table-cell>{f.type}</s-table-cell>
+                        <s-table-cell>{f.message.slice(0, 150)}</s-table-cell>
+                      </s-table-row>
+                    ))}
+                  </s-table-body>
+                </s-table>
+                </>
               ) : run.status === "completed" ? (
                 <s-paragraph>No issues found — ready to enable sync.</s-paragraph>
               ) : null}
