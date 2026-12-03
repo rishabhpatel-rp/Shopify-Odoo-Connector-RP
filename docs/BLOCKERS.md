@@ -17,6 +17,8 @@ Agent **cannot** complete interactive OAuth, `sudo`/group changes, Partner Dashb
 | 5 | Phase-1 AC: install/reinstall + invalid-HMAC + tenant-isolation live | After 1–4 + 🛑 | Install on `rishabh-dev-store-mdqu0epm.myshopify.com`; agent supplies test scripts once runtime is up | **OPEN** |
 | 6 | H3 protected-data; H7/H8/H5 listing; H6/🛑 approvals | No — Partner Dashboard + owner decisions | Submit protected-customer-data request; draft listing; confirm region (H8); approve gates | **OPEN** |
 | 7 | req4 — no commit/push/deploy until asked | Yes — agent honors | Say when to commit/push/deploy | **HONORED** |
+| 8 | Batch 3 / Wave C3 payouts scope (BLOCKED-HUMAN protected data) | No — Partner Dashboard approval + owner | Grant `read_shopify_payments_payouts` + `read_shopify_payments_accounts` (or `read_shopify_payments`; payouts query needs `read_shopify_payments`/`read_shopify_payments_accounts` per shopify-dev validate 2026-10) + request protected-data approval; then enable payout `pollEnabled`. Until then `make poll-payouts` logs scope note + skips. NOT added to `app/shopify.app.toml`. | **OPEN** (scope note recorded; `docs/SCOPES.md`) |
+| 9 | Batch 3 live Odoo credit-note / payout POST + Shopify live webhook verify | Partial — builds against mocks | Provide accounting-complete Odoo (sale journal + chart; Odoo-19 key not model-scoped) + Docker + `shopify app dev` install to verify live `action_post`/return-picking + refunds/create delivery | **OPEN** (no Docker daemon; sandbox Odoo has no journals; no Shopify store; `docs/VERIFIED_FACTS.md` honest scope) |
 
 ### Commands for blocker 1 (your interactive terminal)
 
@@ -110,3 +112,25 @@ Anything needing live Shopify is built against documented shapes + will `shopify
 
 ## No proprietary material
 No code/text/branding/assets copied from OdooSyncO or any app; independent implementation; only public listings/docs read (rule 0.6 + user instruction).
+
+## Wave F5 Browser MCP Admin setup path — live steps blocked (2026-12-03)
+- **B-SHOPIFY-AUTH**: fresh Browser-MCP browser has no Shopify login session; `shopify app dev` preview → `accounts.shopify.com` login. Verified app served + `shopify app config validate` valid + `shopify-dev_validate` Polaris; full click-through needs owner Shopify login. See `docs/F5_BROWSER_MCP_ADMIN_SETUP.md`.
+- **B-DOCKER**: Docker daemon unavailable → no local Odoo (`make demo-env` blocked); connection test + read-only audit + test-order → Records/Logs not run live. Build against mocks + `make check-odoo-mock`.
+- **E6 read_all_orders**: `read_all_orders` scope (>60-day order history) NOT added; requires Shopify approval. E5 B2B `read_companies`/`write_companies` + Plus gated via `requiresPlus`. E4 `read_metaobjects`/`write_metaobjects` added. E4 `$app` app-owned metafields/metaobjects.
+
+## Batch 1 — BLOCKED-HUMAN (2026-12-03)
+- **B-PROTECTED-DATA (H3):** Shopify protected customer data not approved. `webhookSubscriptionCreate` `ORDERS_CREATE/PAID/UPDATED/CANCELLED/FULFILLED` + `customers/create/update` → “not approved to subscribe to webhook topics containing protected customer data”; reading `Order`/`orders` → `ACCESS_DENIED`. Owner: approve protected customer data (Partner Dashboard). Order sync proven meanwhile via **HMAC-valid `/webhooks/sync`** + real `orderCreate` PAID. Sync `ORDERS_*` registration auto-works once approved (`syncWebhookSubscriptions`).
+- **B-SHOPIFY-AUTH:** `/app/records` embedded UI click needs Shopify admin session; proven `app.records→enqueueSyncJob(source=manual)→worker→completed+SyncLog`.
+- (Note: `B-DOCKER` stale for Batch1 — no Docker; host Postgres5433+Redis6379+Odoo16/17/18/19 already listening. `make verify` self-contained.)
+
+## Batch 6 (Phase 8–11 hardening) — BLOCKED-HUMAN / residual (2026-12-03)
+- **Concurrent repo activity**: another agent/session is editing this tree in parallel; changes are additive; `make verify` re-run. Not a hard blocker.
+- **Snyk residual (no non-breaking fix)**: `minimatch@9.0.9` (nested `@react-router/fs-routes`), `picomatch@4.0.7` (no fix published), `vite@7.3.8` (fix `8.4.0-beta.2` beta; @react-router pins 7.18.5); `npm audit fix --force` would install breaking `vitest@5`. Non-breaking `overrides` applied for `tinypool@2.1.2`, `deepmerge-ts@8.0.0`, `effect@3.22.1`. See `docs/PHASE_REPORT_11.md`.
+- **Open Redirect note** `app.entry.server.tsx` `<ServerRouter url={request.url}>` reviewed; React Router route-configured; not arbitrary open redirect. Code-injection HIGH fixed.
+- **Alerts**: real email needs SMTP/provider; Slack/webhook need real endpoints (`E_ALERT_EMAIL_NOT_CONFIGURED`/`E_ALERT_NO_SENDER`; alerting never blocks sync). 
+- **Companion Odoo module**: scaffold only; not installed/run against live Odoo; branch per major for 16/17 (`numbercall`); verify `fields_get`. Signed-push app endpoint tested app-side.
+- **Public API**: stubs; outgoing webhooks not implemented; no billing. 
+- **Phase 11 human**: protected-data H3; hosting region/transfer; DPA + privacy URL H5; App Store review; docs/SECURITY.md sign-off. 
+- **Load**: k6 targets documented; not run in sandbox (no live cluster). 
+- **Privacy**: relies on Shopify mandatory webhooks + correct HMAC; verify `authenticate.webhook` in live app.
+- **Snyk Secrets** (`snyk_secret_scan`): `SNYK-CLI-0016 feature not enabled` for org `cb2a3d44-...`; not enabled in Snyk settings. Snyk **code scan** + no-`.env`-committed + redaction still applied. **BLOCKED-HUMAN** (org setting).

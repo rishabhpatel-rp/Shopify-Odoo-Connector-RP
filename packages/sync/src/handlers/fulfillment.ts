@@ -33,6 +33,15 @@ export interface FulfillmentSyncPayload {
 
 const PICKING_FIELDS = ["id", "name", "state", "carrier_tracking_ref", "carrier_id", "origin"];
 
+/** Shopify `FulfillmentOrderStatus` values from which `fulfillmentCreate` can still run. */
+export const FULFILLABLE_FULFILLMENT_ORDER_STATUSES = ["OPEN", "IN_PROGRESS"] as const;
+
+/** Keep only fulfillment orders that can still accept a fulfillment (drop CLOSED/CANCELLED/ON_HOLD/INCOMPLETE/SCHEDULED). */
+export function filterFulfillableFulfillmentOrders<T extends { id: string; status: string }>(orders: T[]): T[] {
+  const ok = new Set<string>(FULFILLABLE_FULFILLMENT_ORDER_STATUSES);
+  return orders.filter((o) => Boolean(o.id) && ok.has(o.status));
+}
+
 function carrierName(picking: OdooRecord): string | undefined {
   const c = picking["carrier_id"];
   if (typeof c === "string") return c;
@@ -52,7 +61,8 @@ export function odooDeliveryToShopifyFulfillment(
   fulfillmentOrderGids: string[],
 ): ShopifyFulfillmentCreateInput {
   const tracking = trackingNumber(picking);
-  const primaryFo = fulfillmentOrderGids[0] ?? "gid://shopify/FulfillmentOrder/0";
+  const primaryFo = fulfillmentOrderGids[0];
+  if (!primaryFo) throw new Error("E_MAPPING_FULFILLMENT_ORDER_MISSING: no real fulfillmentOrderGid; refusing fake GID"); // C2.2
   let trackingInfo: ShopifyFulfillmentCreateInput["trackingInfo"];
   if (tracking) {
     trackingInfo = { number: tracking };
@@ -83,7 +93,7 @@ export function toGraphqlFulfillmentInput(input: ShopifyFulfillmentCreateInput):
 
 const FULFILLMENT_CREATE = `mutation FulfillmentCreate($fulfillment: FulfillmentInput!) {
   fulfillmentCreate(fulfillment: $fulfillment) {
-    fulfillment { id status }
+    fulfillment { id status trackingInfo { company number url } }
     userErrors { field message }
   }
 }`;
@@ -137,10 +147,16 @@ export const fulfillmentHandler: EntitySyncHandler<FulfillmentSyncPayload> = {
       return { ok: false, entityType: "fulfillment", dryRun: ctx.dryRun, writesPlanned: planned, writesApplied: 0, errors: ["Odoo picking not done (state != done)"] };
     }
 
+    // dry-run: no Shopify call; do NOT fabricate a FulfillmentOrder GID.
+    if (ctx.dryRun) {
+      ctx.log("info", "fulfillment dry-run", { fulfillmentOrderGids: payload.fulfillmentOrderGids ?? [] });
+      return { ok: true, entityType: "fulfillment", dryRun: true, writesPlanned: planned, writesApplied: 0 };
+    }
+
     const baseInput = odooDeliveryToShopifyFulfillment(
       picking,
       settings,
-      payload.fulfillmentOrderGids ?? ["gid://shopify/FulfillmentOrder/1"],
+      payload.fulfillmentOrderGids ?? [], // C2.2: no fake FO GID
     );
     const partialLines = payload.fulfillmentOrderLineItems;
     const input: ShopifyFulfillmentCreateInput =
@@ -151,14 +167,10 @@ export const fulfillmentHandler: EntitySyncHandler<FulfillmentSyncPayload> = {
           }
         : baseInput;
 
-    if (ctx.dryRun) {
-      ctx.log("info", "fulfillment dry-run", { fulfillmentOrderId: input.fulfillmentOrderId });
-      return { ok: true, entityType: "fulfillment", dryRun: true, writesPlanned: planned, writesApplied: 0 };
-    }
-
-    const res = await ctx.shopify.graphql(FULFILLMENT_CREATE, { fulfillment: toGraphqlFulfillmentInput(input) });
-    if (res.userErrors.length > 0) {
-      const msg = res.userErrors.map((e) => e.message).join("; ");
+    const res = await ctx.shopify.graphql<{ fulfillmentCreate?: { userErrors?: { message: string }[] } }>(FULFILLMENT_CREATE, { fulfillment: toGraphqlFulfillmentInput(input) });
+    const userErrors = [...(res.userErrors ?? []), ...(res.data?.fulfillmentCreate?.userErrors ?? [])];
+    if (userErrors.length > 0) {
+      const msg = userErrors.map((e) => e.message).join("; ");
       ctx.log("error", "fulfillmentCreate userErrors", { msg });
       return { ok: false, entityType: "fulfillment", dryRun: false, writesPlanned: planned, writesApplied: 0, errors: [msg] };
     }

@@ -51,7 +51,8 @@ export default async function handleRequest(
     );
 
     // Automatically timeout the React renderer after 6 seconds, which ensures
-    // React has enough time to flush down the rejected boundary contents
-    setTimeout(abort, streamTimeout + 1000);
+    // React has enough time to flush down the rejected boundary contents.
+    // Phase 11 hardening: wrap `abort` in an arrow (never string-as-callback); delay is a constant.
+    setTimeout(() => abort(), streamTimeout + 1000);
   });
 }

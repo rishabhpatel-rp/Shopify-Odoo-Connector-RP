@@ -35,3 +35,11 @@ Every `throw new SyncError(code, ...)` / `OdooError(code, ...)` / `ShopifyError(
 | `E_CRYPTO_*` | security | `E_CRYPTO_NO_KEY`/`AUTH_FAILED`/`UNKNOWN_KEY`/`MALFORMED` | "Encryption error." | Check `ENCRYPTION_MASTER_KEY`; rotation |
 | `E_SSRF_*` | security | Odoo URL private/link-local/metadata | "URL blocked." | HTTPS + public DNS (Phase 11) |
 | `E_UNKNOWN` | other | unexpected | "Unexpected error." | Log `correlationId`; retry; report |
+| `E_ODOO_SSRF_BLOCKED` | security | Odoo URL non-HTTPS / private/loopback/link-local/CGNAT/metadata range / bad DNS / embedded creds (Phase 11 SSRF) | "Odoo URL blocked by SSRF protection." | HTTPS + public host; explicit `ODOO_ALLOW_PRIVATE_NETWORKS` for self-hosted; `docs/SECURITY.md` |
+| `E_BRIDGE_*` | webhook | companion signed-push `E_BRIDGE_MALFORMED`/`MISSING_*`/`BAD_SIGNATURE`/`STALE_TIMESTAMP`/`REPLAYED_NONCE`/`UNKNOWN_SHOP`/`UNKNOWN_MODEL`/`ENQUEUE_FAILED`/`NOT_CONFIGURED`/`METHOD` | "Bridge push rejected." | Verify HMAC+timestamp+nonce; configure `bridgeSecretEnc`; `docs/PHASE_REPORT_9.md` |
+| `E_API_KEY_*` | security | public API key `E_API_KEY_MISSING`/`MALFORMED`/`UNKNOWN`/`DISABLED`/`INSUFFICIENT_SCOPE`/`RATE_LIMITED`/`INTERNAL` (Phase 10; no billing) | "API key rejected." | `Authorization: Bearer soc_...`; scope; rate limit |
+| `E_NOT_IMPLEMENTED` | other | public API stub (e.g. outgoing webhooks) | "Not implemented yet." | Stub; see `docs/PHASE_REPORT_10.md` |
+| `E_ALERT_*` | ops | `E_ALERT_NO_SENDER`/`E_ALERT_EMAIL_NOT_CONFIGURED` | "Alert delivery skipped." | Configure channel/target; alerting never blocks sync |
+| `E_IMPORT_*` | sync | `E_IMPORT_NOT_FOUND`/`E_IMPORT_UNKNOWN_INTENT`; per-item errors in `progress.errors` | "Import issue." | Resume from checkpoint; inspect `progress.errors`; `docs/PHASE_REPORT_8.md` |
+| `E_PRIVACY_*` | compliance | `E_PRIVACY_NO_SHOP`; privacy webhook processing | "Privacy request error." | Idempotent; see `docs/SECURITY.md`; `docs/PHASE_REPORT_11.md` |
+| `E_REPORT_UNKNOWN_TYPE` | other | CSV report `type` unknown | "Unknown report." | `sync-jobs`/`sync-logs`/`entity-links`/`conflicts`/`imports` |

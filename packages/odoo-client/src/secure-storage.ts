@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { EnvelopeCipher, keyFromMaterial } from "@shopify-odoo/crypto";
 import type { OdooCredentials } from "./types.js";
 
@@ -45,4 +46,27 @@ export function decryptOdooCredentials(stored: StoredOdooConnection, env: NodeJS
 /** Rotation: re-wrap ciphertext with the active key (Phase-1 crypto rotation). */
 export function rotateOdooApiKeyEnvelope(apiKeyEnc: string, env: NodeJS.ProcessEnv = process.env): string {
   return cipherFromEnv(env).rewrap(apiKeyEnc);
+}
+
+// ---- Phase 9 §6.4 companion-module bridge secret ----
+// Shared HMAC secret for signed push; stored encrypted in `OdooConnection.bridgeSecretEnc`. Never logged.
+
+/** Generate a fresh bridge secret (operator sets same value in Odoo `shopify_connector_bridge.bridge_secret`). */
+export function generateBridgeSecret(): string {
+  return randomBytes(32).toString("hex");
+}
+
+/** Encrypt a bridge secret for storage in `OdooConnection.bridgeSecretEnc`. */
+export function encryptBridgeSecret(secret: string, env: NodeJS.ProcessEnv = process.env): string {
+  return cipherFromEnv(env).encrypt(secret);
+}
+
+/** Decrypt bridge secret in-memory for one verification. Do not log. */
+export function decryptBridgeSecret(bridgeSecretEnc: string, env: NodeJS.ProcessEnv = process.env): string {
+  return cipherFromEnv(env).decrypt(bridgeSecretEnc);
+}
+
+/** Rotation: re-wrap bridge-secret ciphertext with active key. */
+export function rotateBridgeSecretEnvelope(bridgeSecretEnc: string, env: NodeJS.ProcessEnv = process.env): string {
+  return cipherFromEnv(env).rewrap(bridgeSecretEnc);
 }

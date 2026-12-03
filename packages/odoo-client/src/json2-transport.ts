@@ -66,13 +66,14 @@ export class Json2Transport implements OdooTransport {
     if (Array.isArray(args) && args.length > 0) {
       if (method === "read" || method === "write" || method === "unlink") {
         body["ids"] = args[0];
-        if (method === "write" && args.length > 1) Object.assign(body, args[1] as Record<string, unknown>);
+        if (method === "write" && args.length > 1) body["vals"] = args[1];
       } else if (method === "create") {
-            body["values"] = args[0];
+        body["vals_list"] = Array.isArray(args[0]) ? args[0] : [args[0]];
       } else if (method === "search_read" || method === "search" || method === "search_count") {
         body["domain"] = args[0] ?? [];
-      } else {
-        body["args"] = args;
+      } else if (Array.isArray(args[0]) && args[0].every((x) => typeof x === "number")) {
+        // Odoo 19 JSON-2: record ids are bound via `ids`, not positional `args`.
+        body["ids"] = args[0];
       }
     }
     return this.call(model, method, body);
@@ -108,7 +109,8 @@ export class Json2Transport implements OdooTransport {
   }
 
   async write(model: string, ids: number[], values: OdooKwargs, kwargs?: OdooKwargs): Promise<boolean> {
-    return this.call<boolean>(model, "write", { ids, ...values, ...kwargs });
+    // Odoo 19 JSON-2 `write` binds `ids` + `vals` (not flattened value keys).
+    return this.call<boolean>(model, "write", { ids, vals: values, ...kwargs });
   }
 
   async unlink(model: string, ids: number[], kwargs?: OdooKwargs): Promise<boolean> {

@@ -61,7 +61,7 @@ export async function loadConnectorSyncSettings(shopId: string): Promise<Connect
         merged[k] = v;
       }
     }
-    (settings as Record<string, unknown>)[key] = merged;
+    (settings as unknown as Record<string, unknown>)[key] = merged;
   }
 
   return settings;
@@ -172,6 +172,7 @@ export async function upsertEntityLink(input: {
   odooModel?: string;
   odooId?: string | null;
   status?: string;
+  lastWrittenBy?: string;
 }): Promise<void> {
   const odooModel = input.odooModel ?? odooModelFor(input.entityType);
   const existing = await prisma.entityLink.findUnique({
@@ -186,6 +187,7 @@ export async function upsertEntityLink(input: {
         lastSyncedAt: new Date(),
         ...(input.odooModel ? { odooModel } : {}),
         ...(input.odooId != null ? { odooId: input.odooId, shopifyGid: input.shopifyId } : {}),
+        ...(input.lastWrittenBy ? { lastWrittenBy: input.lastWrittenBy } : {}),
       },
     });
     return;
@@ -200,6 +202,7 @@ export async function upsertEntityLink(input: {
       odooId: input.odooId ?? input.shopifyId,
       status,
       lastSyncedAt: new Date(),
+      ...(input.lastWrittenBy ? { lastWrittenBy: input.lastWrittenBy } : {}),
     },
   });
 }
@@ -210,17 +213,73 @@ export async function loadSyncMappings(shopId: string): Promise<{
   shipping: Array<{ shopifyShippingHandle: string; odooCarrierId: number; enabled: boolean }>;
   payment: Array<{ gateway: string; odooJournalId: number; enabled: boolean }>;
   location: Array<{ shopifyLocationId: string; odooWarehouseId: number; enabled: boolean }>;
+  journal: Array<{ gateway: string; odooJournalId: number; enabled: boolean }>;
+  pricelist: Array<{ marketOrCatalog: string; odooPricelistId: number; enabled: boolean }>;
 }> {
-  const [tax, shipping, payment, location] = await Promise.all([
+  const [tax, shipping, payment, location, journal, pricelist] = await Promise.all([
     prisma.taxMapping.findMany({ where: { shopId } }),
     prisma.shippingMapping.findMany({ where: { shopId } }),
     prisma.paymentMapping.findMany({ where: { shopId } }),
     prisma.locationMapping.findMany({ where: { shopId } }),
+    prisma.journalMapping.findMany({ where: { shopId } }),
+    prisma.pricelistMapping.findMany({ where: { shopId } }),
   ]);
   return {
     tax: tax.map((r) => ({ shopifyTaxName: r.shopifyTaxName, odooTaxId: r.odooTaxId, enabled: r.enabled })),
     shipping: shipping.map((r) => ({ shopifyShippingHandle: r.shopifyShippingHandle, odooCarrierId: r.odooCarrierId, enabled: r.enabled })),
     payment: payment.map((r) => ({ gateway: r.gateway, odooJournalId: r.odooJournalId, enabled: r.enabled })),
     location: location.map((r) => ({ shopifyLocationId: r.shopifyLocationId, odooWarehouseId: r.odooWarehouseId, enabled: r.enabled })),
+    journal: journal.map((r) => ({ gateway: r.gateway, odooJournalId: r.odooJournalId, enabled: r.enabled })),
+    pricelist: pricelist.map((r) => ({ marketOrCatalog: r.marketOrCatalog, odooPricelistId: r.odooPricelistId, enabled: r.enabled })),
   };
 }
+
+
+/** Wave A2: persist pending SyncJob + enqueue to Redis queue. Single path for all sources. */
+export async function enqueueSyncJob(input: {
+  shopId: string;
+  entityType: string;
+  entityId: string;
+  direction: string;
+  source: SyncJobSource;
+  payload?: Record<string, unknown>;
+  topic?: string;
+  webhookId?: string;
+  operation?: string;
+  idempotencyKey: string;
+  /** C3.2 dry-run payout etc.: handler runs with ctx.dryRun=true. */
+  dryRun?: boolean;
+}): Promise<{ syncJobId: string; queueJobId: string }> {
+  const { getSyncQueue } = await import("./webhooks.runtime.server.js");
+  const rec = await recordSyncJobPending({
+    shopId: input.shopId,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    direction: input.direction,
+    source: input.source,
+    idempotencyKey: input.idempotencyKey,
+    payload: input.payload ?? {},
+  });
+  const q = await getSyncQueue();
+  const body = {
+    source: input.source,
+    entityType: input.entityType,
+    entityId: input.entityId,
+    direction: input.direction,
+    payload: input.payload ?? {},
+    syncJobId: rec.id,
+    ...(input.topic ? { topic: input.topic } : {}),
+    ...(input.webhookId ? { webhookId: input.webhookId } : {}),
+    ...(input.operation ? { operation: input.operation } : {}),
+    ...(input.dryRun ? { dryRun: true } : {}),
+  };
+  const queueJobId = await q.enqueue({ shopId: input.shopId, body, serializationKey: `${input.shopId}:${input.entityType}:${input.entityId}` });
+  return { syncJobId: rec.id, queueJobId };
+}
+
+/** Wave B2: findEntityLink(shopId, entityType, shopifyGid). */
+export async function findEntityLink(shopId: string, entityType: string, shopifyGid: string) {
+  return prisma.entityLink.findUnique({ where: { shopId_entityType_shopifyId: { shopId, entityType, shopifyId: shopifyGid } } });
+}
+
+// (Wave A2 enqueueSyncJob above; Wave B2 findEntityLink below.)

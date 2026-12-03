@@ -36,5 +36,10 @@
   },
   "dependencies": {
     "@prisma/client": "^6.19.3"
+  },
+  "overrides": {
+    "tinypool": "2.1.2",
+    "deepmerge-ts": "8.0.0",
+    "effect": "3.22.1"
   }
 }

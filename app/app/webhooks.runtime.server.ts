@@ -1,6 +1,5 @@
 import type { WebhookDedupeStore, WebhookJobQueue, WebhookSink } from "@shopify-odoo/sync";
 import { createJobQueue, type JobQueue } from "@shopify-odoo/queue";
-import { enqueueWebhookJob } from "@shopify-odoo/sync";
 import prisma from "./db.server";
 
 /**
@@ -79,7 +78,7 @@ export const memoryQueue: WebhookJobQueue = {
   },
 };
 
-/** W7 + R4: verified webhook → Postgres dedupe → sync queue (per-record serialization). */
+/** W7 + R4 + A2.2: verified webhook → dedupe → same enqueueSyncJob path as manual (SyncJob + queue). */
 export async function enqueueSyncWebhook(input: {
   shopId: string;
   topic: string;
@@ -87,12 +86,27 @@ export async function enqueueSyncWebhook(input: {
   webhookId: string;
   triggeredAt?: string;
 }): Promise<string | null> {
-  const q = await getSyncQueue();
   const scopedDedupeKey = `${input.shopId}:${input.webhookId}`;
 
   // R4: atomic dedupe before enqueue; duplicate → no-op.
   const already = await postgresDedupe.seenOrRecord(scopedDedupeKey, input.topic, input.shopId);
   if (already) return null;
 
-  return enqueueWebhookJob(q, input);
+  const { webhookToJobBody } = await import("@shopify-odoo/sync");
+  const shaped = webhookToJobBody(input.shopId, input.topic, input.payload, input.webhookId, input.triggeredAt);
+  if (!shaped) return null;
+
+  const { enqueueSyncJob } = await import("./persistence.server.js");
+  const result = await enqueueSyncJob({
+    shopId: input.shopId,
+    entityType: shaped.body.entityType,
+    entityId: shaped.body.entityId,
+    direction: "shopify_to_odoo",
+    source: "webhook",
+    payload: shaped.body.payload,
+    topic: input.topic,
+    webhookId: input.webhookId,
+    idempotencyKey: `webhook:${input.shopId}:${shaped.body.entityType}:${shaped.body.entityId}:${input.webhookId}`,
+  });
+  return result.queueJobId;
 }
