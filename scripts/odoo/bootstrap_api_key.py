@@ -17,7 +17,17 @@ group_field = "group_ids" if "group_ids" in fields else "groups_id"
 # Grant admin + model-access groups so the connector can create/read/write/delete
 # (ir.model.access + `_is_admin` = base.group_erp_manager; contact CRUD =
 # base.group_partner_manager). base.group_system alone is NOT sufficient on Odoo 16-19.
-GROUPS = ["base.group_system", "base.group_erp_manager", "base.group_partner_manager", "sales_team.group_sale_manager", "account.group_account_manager"]
+# stock/mrp: product.template search_read can compute bom_count / stock fields and
+# AccessError without Manufacturing + Inventory groups (verified Odoo 16 2026-12-03).
+GROUPS = [
+    "base.group_system",
+    "base.group_erp_manager",
+    "base.group_partner_manager",
+    "sales_team.group_sale_manager",
+    "account.group_account_manager",
+    "stock.group_stock_manager",
+    "mrp.group_mrp_manager",
+]
 group_ids = []
 for xml_id in GROUPS:
     try:

@@ -93,6 +93,18 @@ worker: ## R1 run sync worker (npx tsx scripts/worker.ts)
 
 .PHONY: worker
 
+# Wave C2/F3 suggested targets
+poll-fulfillment: ## C2 Odoo stock.picking done → Shopify fulfillment
+	$(NPX) tsx scripts/pollers/fulfillment-poller.ts
+
+poll-payouts: ## C3 Shopify payouts → balanced Odoo journal
+	$(NPX) tsx scripts/pollers/payout-poller.ts
+
+poll-odoo-write-date: ## Odoo→Shopify write_date poller (products/customers/inventory)
+	$(NPX) tsx scripts/pollers/odoo-write-date-poller.ts
+
+.PHONY: poll-fulfillment poll-payouts poll-odoo-write-date
+
 # ---- pre-PR gate (§22.19 M5 + §22.20; no commit/push, req4) ----
 pre-pr: lint typecheck test-unit test-integration pre-pr-docs ## make pre-pr
 
@@ -108,3 +120,15 @@ clean:
 	rm -rf node_modules packages/*/dist app/dist .turbo coverage
 
 .PHONY: help setup dev test verify lint typecheck test-unit test-integration migrate migrate-deploy demo-env demo-env-run check-odoo check-odoo-crud check-odoo-mock demo-live clean
+
+# Wave E4 metafield/metaobject schedule reconcile
+reconcile-metafields: ## E4 schedule reconcile app-owned $app metafields
+	$(NPX) tsx scripts/pollers/metafield-reconcile.ts
+
+.PHONY: reconcile-metafields
+
+# Wave E5 B2B Plus-gated
+sync-b2b: ## E5 Shopify B2B companies + locations → Odoo (Plus-gated requiresPlus)
+	$(NPX) tsx scripts/pollers/b2b-poller.ts
+
+.PHONY: sync-b2b

@@ -2,6 +2,7 @@ import { OdooError } from "./types.js";
 import type { OdooAdapter, OdooCredentials, OdooKwargs, OdooRecord, OdooSearchReadOptions, OdooVersionInfo } from "./types.js";
 import type { OdooTransport } from "./transport.js";
 import { buildMethodCall, parseXmlRpcResponse } from "./xmlrpc-codec.js";
+import { safeFetch } from "./http.js";
 import { fetchWebVersion, joinUrl, normalizeRpcVersion } from "./version.js";
 import { redactString } from "./redact.js";
 import { withRetry } from "./retry.js";
@@ -32,16 +33,16 @@ export class XmlRpcTransport implements OdooTransport {
     let text: string;
     let status = 0;
     try {
-      const res = await fetch(url, {
+      const res = await safeFetch(url, {
         method: "POST",
         headers: { "content-type": "text/xml", "user-agent": "shopify-odoo-connector/0.0.0" },
         body: buildMethodCall(method, params),
         signal: controller.signal,
-        redirect: "error",
       });
       status = res.status;
       text = await res.text();
     } catch (err) {
+      if (err instanceof OdooError && err.code === "E_ODOO_SSRF_BLOCKED") throw err; // SSRF not rewrapped
       const isAbort = err instanceof Error && err.name === "AbortError";
       throw new OdooError(isAbort ? "E_ODOO_TIMEOUT" : "E_ODOO_UNREACHABLE", `Odoo XML-RPC failed: ${redactString(String(err))}`, { cause: err });
     } finally {

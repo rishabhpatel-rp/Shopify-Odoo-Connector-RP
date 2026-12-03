@@ -1,0 +1,3 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_shopify_bridge_queue_user,access_shopify_bridge_queue_user,model_shopify_bridge_queue,base.group_user,1,0,0,0
+access_shopify_bridge_queue_system,access_shopify_bridge_queue_system,model_shopify_bridge_queue,base.group_system,1,1,1,1

@@ -22,12 +22,24 @@ export interface ShopifyInventoryView {
   odooWarehouse: string;
 }
 
+export interface ShopifyCustomerAddress {
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  province: string | null;
+  zip: string | null;
+  countryCode: string | null;
+  phone: string | null;
+}
+
 export interface ShopifyCustomerView {
   firstName: string;
   lastName: string;
   email: string | null;
   phone: string | null;
   company: string | null;
+  /** Default address (Wave D3.3). */
+  address?: ShopifyCustomerAddress | null;
   odooId: number | null;
   odooModel: "res.partner";
 }
@@ -119,6 +131,15 @@ export function odooPartnerToShopifyCustomer(partner: OdooRecord): ShopifyCustom
     email: partner["email"] ? s(partner["email"]) : null,
     phone: partner["phone"] ? s(partner["phone"]) : partner["mobile"] ? s(partner["mobile"]) : null,
     company: partner["is_company"] ? name : partner["commercial_company_name"] ? s(partner["commercial_company_name"]) : null,
+    address: {
+      address1: partner["street"] ? s(partner["street"]) : null,
+      address2: partner["street2"] ? s(partner["street2"]) : null,
+      city: partner["city"] ? s(partner["city"]) : null,
+      province: null,
+      zip: partner["zip"] ? s(partner["zip"]) : null,
+      countryCode: null,
+      phone: partner["phone"] ? s(partner["phone"]) : null,
+    },
     odooId: typeof partner["id"] === "number" ? partner["id"] : null,
     odooModel: "res.partner",
   };

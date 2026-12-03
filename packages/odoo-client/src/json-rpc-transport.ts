@@ -45,7 +45,13 @@ export class JsonRpcTransport implements OdooTransport {
       }
       const res = (body ?? {}) as JsonRpcResponse;
       if (res.error) {
-        const msg = redactString(res.error.message ?? "Odoo RPC error");
+        // Odoo often returns message="Odoo Server Error" with the real UserError in data.message.
+        const detail =
+          typeof res.error.data === "object" && res.error.data && "message" in res.error.data
+            ? String((res.error.data as { message?: unknown }).message ?? "")
+            : "";
+        const raw = detail || res.error.message || "Odoo RPC error";
+        const msg = redactString(raw);
         const isAuth = /authentication|AccessDenied|access denied|session expired/i.test(msg);
         throw new OdooError(isAuth ? "E_ODOO_AUTH" : "E_ODOO_RPC", msg, { httpStatus: status, cause: res.error.data });
       }

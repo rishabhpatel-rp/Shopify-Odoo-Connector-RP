@@ -9,6 +9,7 @@ const LOCK_RE = /LockNotAvailable|deadlock|could not obtain lock|lock timeout|se
 export function classifyOdooError(err: unknown): OdooErrorClass {
   if (err instanceof OdooError) {
     if (err.code === "E_ODOO_AUTH") return "auth";
+    if (err.code === "E_ODOO_SSRF_BLOCKED") return "permanent"; // SSRF is a config error; never retry
     if (err.code === "E_ODOO_LOCK") return "lock";
     if (LOCK_RE.test(err.message) || LOCK_RE.test(String(err.cause ?? ""))) return "lock";
     if (err.code === "E_ODOO_TIMEOUT" || err.code === "E_ODOO_UNREACHABLE") return "transient";

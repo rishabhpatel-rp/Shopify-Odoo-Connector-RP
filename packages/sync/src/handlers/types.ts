@@ -1,5 +1,6 @@
 import type { OdooRecord } from "@shopify-odoo/odoo-client";
 import type { ConnectorSyncSettings } from "../settings.js";
+import type { RuleDefinition } from "../rules/engine.js";
 
 export type SyncEntityType =
   | "product"
@@ -32,9 +33,16 @@ export interface HandlerResult {
   skipReason?: string;
   ownershipHash?: string;
   errors?: string[];
+  /** Wave A3: real Odoo id created/updated (for EntityLink.odooId + fulfillment order mapping). */
+  odooId?: string;
+  odooModel?: string;
 }
 
 export interface OdooSyncPort {
+  /** Odoo server major version when known (16/17/18/19) for cross-version field choices. */
+  readonly odooMajorVersion?: number;
+  /** Phase 10 multi-company: Odoo `res.company` id; no cross-company writes. */
+  readonly companyId?: number | null;
   searchRead(model: string, domain: unknown[], fields: string[], limit?: number): Promise<OdooRecord[]>;
   create(model: string, values: OdooRecord, kwargs?: Record<string, unknown>): Promise<number>;
   write(model: string, ids: number[], values: OdooRecord): Promise<boolean>;
@@ -55,9 +63,13 @@ export interface SyncMappings {
   shipping: Array<{ shopifyShippingHandle: string; odooCarrierId: number; enabled: boolean }>;
   payment: Array<{ gateway: string; odooJournalId: number; enabled: boolean }>;
   location: Array<{ shopifyLocationId: string; odooWarehouseId: number; enabled: boolean }>;
+  /** Wave E1 journal (A3) */
+  journal: Array<{ gateway: string; odooJournalId: number; enabled: boolean }>;
+  /** Wave E1 pricelist ↔ market/catalog (A6) */
+  pricelist: Array<{ marketOrCatalog: string; odooPricelistId: number; enabled: boolean }>;
 }
 
-export const EMPTY_SYNC_MAPPINGS: SyncMappings = { tax: [], shipping: [], payment: [], location: [] };
+export const EMPTY_SYNC_MAPPINGS: SyncMappings = { tax: [], shipping: [], payment: [], location: [], journal: [], pricelist: [] };
 
 export interface HandlerContext {
   shopId: string;
@@ -68,6 +80,15 @@ export interface HandlerContext {
   log: (level: "debug" | "info" | "warn" | "error", message: string, meta?: Record<string, unknown>) => void;
   /** R6/R7 per-shop mappings; optional for tests/back-compat. */
   mappings?: SyncMappings;
+  /**
+   * Phase 10 multi-company: Odoo `res.company` id for this connection (null = Odoo default company).
+   * Handlers must never write across companies; tenant isolation + company scoping prevent cross-contamination.
+   */
+  companyId?: number | null;
+  /** Wave C1: resolve a persisted EntityLink (shop-scoped) before writing; optional for tests. */
+  resolveEntityLink?(entityType: string, shopifyGid: string): Promise<{ odooModel: string; odooId: string } | null>;
+  /** Wave E2: per-shop rule sets for this entity (order|product); applied via rules engine. Optional for tests. */
+  rules?: RuleDefinition[];
 }
 
 /** Entity-level handler (Phase 4–7); distinct from hash-based `SyncHandler` in `sync-types.ts`. */

@@ -7,7 +7,7 @@
 - Minimal initial scope set; grow as features ship; **every scope maps to a concrete feature** (table). 
 - **No `read_all_orders` initially** (needs approval; only for >60-day orders; add when historical import order range requires). 
 - **No protected-customer-data scopes without H3 approval**; customer sync uses base `read_customers`/`write_customers`. 
-- **No Shopify Payments/payouts scopes** in base set; `read_shopify_payments_payouts` + `read_shopify_payments_accounts` added **only if payout→journal ships** + protected-data approval. 
+- **No Shopify Payments/payouts scopes** in base set; `read_shopify_payments_payouts` + `read_shopify_payments_accounts` (or `read_shopify_payments`; payouts query needs `read_shopify_payments`/`read_shopify_payments_accounts` per shopify-dev validate 2026-10) added **only if payout→journal ships** + protected-data approval. Batch 3 ships payout→journal but scope remains un-added pending owner approval. 
 - **No billing scopes** (app free; no `appSubscription*` usage). 
 - No `read_users`, `read_reports`, `read_themes`, `read_content`, etc. 
 
@@ -33,14 +33,14 @@
 - (`read_marketplace_fulfillment_orders`, `read_marketplace_orders`, `read_buyer_membership_orders` only if those order types shipped)
 
 ## Optional, added only when feature shipped + verified (NOT in base)
-- Historical orders >60d: `read_all_orders` (approval). 
+- Historical orders >60d: `read_all_orders` (approval). **Wave E6 historical import**: orders ≤60d `read_orders`; `read_all_orders` only >60d AND after Shopify approval; NOT in base. 
 - Returns: `read_returns`/`write_returns`. Draft orders: `read_draft_orders`/`write_draft_orders`. Order edits `read_order_edits`/`write_order_edits`. 
-- Metafields/metaobjects (§7): `read_metaobjects`,`write_metaobjects`,`read_metaobject_definitions`,`write_metaobject_definitions`. 
+- Metafields/metaobjects (§7; **Wave E4 shipped**): `read_metaobjects`,`write_metaobjects`,`read_metaobject_definitions`,`write_metaobject_definitions`. App-owned `$app` metafields/metaobjects auto-installed via `shopify.app.toml`. 
 - Locales/translations: `read_locales`,`write_locales`,`read_translations`,`write_translations`. 
 - Markets/publications/payment terms/listings: `read_markets`,`read_publications`,`write_publications`,`read_payment_terms`,`read_product_listings`,`read_channels`. 
-- B2B: `read_companies`,`write_companies`. 
+- B2B: `read_companies` only (**Wave E5**; Shopify→Odoo partner upsert; requires Shopify Plus + B2B; `requiresPlus` gate). **`write_companies` removed 2026-12-03** — app does not call `companyCreate` / Shopify company writes. 
 - Protected customer data (H3 approval): `read_customers`/`write_customers` sensitive fields; **protected-data request**. 
-- Payouts→journal (protected data approval): `read_shopify_payments_payouts`,`read_shopify_payments_accounts`(or `read_shopify_payments`). 
+- Payouts→journal (protected data approval; **Batch 3 / Wave C3 shipping**): `read_shopify_payments_payouts`,`read_shopify_payments_accounts`(or `read_shopify_payments`). **shopify-dev `validate` 2026-10 says the payouts query itself requires `read_shopify_payments` or `read_shopify_payments_accounts`.** **CURRENTLY MISSING in `app/shopify.app.toml`** — payout poller logs scope note + skips until owner grants scope + protected-data approval (`docs/BLOCKERS.md` BLOCKED-HUMAN). Dry-run balanced journal still requires read scope. NOT added to base TOML without approval. 
 - CRM abandoned checkouts: `read_checkouts`. 
 
 ## Mandatory app-level (no scope; required for public app review, §11/Phase 11)
@@ -50,7 +50,9 @@
 No `write_all`, no wildcard; no `read_users`,`read_reports`,`read_themes`,`read_content`,`read_discounts`,`read_gift_cards`,`read_store_credit_*`,`read_shopify_payments_*` in base, no `read_customer_events`, no unused `read_checkouts`, **no `read_collections`/`write_collections` (don't exist)**, **no billing/payment scopes**. 
 
 ## Final list (concise, review-safe base)
-`read_products write_products read_inventory write_inventory read_locations read_orders write_orders read_customers write_customers read_fulfillments write_fulfillments` (+ fulfillment-order scopes when F4 shipped; + optionals when those features shipped; + `read_all_orders`/protected-data/payouts only with approval). 
+`read_products write_products read_inventory write_inventory read_locations read_orders write_orders read_customers write_customers read_fulfillments write_fulfillments read_merchant_managed_fulfillment_orders write_merchant_managed_fulfillment_orders` (+ optionals when those features shipped; + `read_all_orders`/protected-data/payouts only with approval; + `read_metaobjects,write_metaobjects` (E4); + `read_companies` (E5; no `write_companies` until Shopify company writes ship). 
+
+**Batch 2 / Wave C2 (shipped):** `read_merchant_managed_fulfillment_orders` + `write_merchant_managed_fulfillment_orders` added to `app/shopify.app.toml` for `order.fulfillmentOrders` reads + `fulfillmentCreate` on merchant-managed fulfillment orders (`assigned`/`third_party` NOT requested). Required scopes confirmed by `shopify-dev_validate` 2026-12-03 (also accepts `read_orders`); `read_fulfillments`/`write_fulfillments` retained. 
 ```json
-{ "access_scopes": { "scopes": "read_products,write_products,read_inventory,write_inventory,read_locations,read_orders,write_orders,read_customers,write_customers,read_fulfillments,write_fulfillments" } }
+{ "access_scopes": { "scopes": "read_products,write_products,read_inventory,write_inventory,read_locations,read_orders,write_orders,read_customers,write_customers,read_fulfillments,write_fulfillments,read_merchant_managed_fulfillment_orders,write_merchant_managed_fulfillment_orders" } }
 ```

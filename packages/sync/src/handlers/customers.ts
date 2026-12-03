@@ -1,6 +1,6 @@
 import type { OdooRecord } from "@shopify-odoo/odoo-client";
 import { odooPartnerToShopifyCustomer, type ShopifyCustomerView } from "../mapping.js";
-import type { EntitySyncHandler, HandlerPlannedWrite, HandlerResult } from "./types.js";
+import type { EntitySyncHandler, HandlerContext, HandlerPlannedWrite, HandlerResult } from "./types.js";
 import { CUSTOMER_CREATE_MUTATION, CUSTOMER_UPDATE_MUTATION, customerInputFromView } from "../operations.js";
 
 export interface CustomerSyncPayload {
@@ -8,17 +8,53 @@ export interface CustomerSyncPayload {
   odooPartner?: OdooRecord;
   shopifyCustomer?: ShopifyCustomerView;
   shopifyCustomerGid?: string;
+  /** Wave D3: create | update | delete */
+  operation?: "create" | "update" | "delete";
 }
 
 function partnerFromShopify(view: ShopifyCustomerView): OdooRecord {
   const name = [view.firstName, view.lastName].filter(Boolean).join(" ").trim() || view.email || "Customer";
+  const addr = view.address;
   return {
     name,
     email: view.email ?? false,
-    phone: view.phone ?? false,
+    phone: view.phone ?? addr?.phone ?? false,
     is_company: Boolean(view.company),
     customer_rank: 1,
+    ...(addr?.address1 ? { street: addr.address1 } : {}),
+    ...(addr?.address2 ? { street2: addr.address2 } : {}),
+    ...(addr?.city ? { city: addr.city } : {}),
+    ...(addr?.zip ? { zip: addr.zip } : {}),
+    // country_id resolved at write time when code present (see applyCountry).
+    ...(addr?.countryCode ? { x_country_code: addr.countryCode.toUpperCase() } : {}),
+    ...(addr?.province ? { state_name: addr.province } : {}),
   };
+}
+
+/** Resolve res.country by ISO code; drop helper keys before write. */
+async function applyCountry(ctx: HandlerContext, values: OdooRecord): Promise<OdooRecord> {
+  const code = values["x_country_code"];
+  const province = values["state_name"];
+  delete values["x_country_code"];
+  delete values["state_name"];
+  if (typeof code === "string" && code) {
+    const rows = await ctx.odoo.searchRead("res.country", [["code", "=", code]], ["id"], 1);
+    const id = rows[0]?.["id"];
+    if (typeof id === "number") {
+      values["country_id"] = id;
+      if (typeof province === "string" && province) {
+        const states = await ctx.odoo.searchRead(
+          "res.country.state",
+          [["country_id", "=", id], "|", ["name", "=ilike", province], ["code", "=ilike", province]],
+          ["id"],
+          1,
+        );
+        const sid = states[0]?.["id"];
+        if (typeof sid === "number") values["state_id"] = sid;
+      }
+    }
+  }
+  return values;
 }
 
 function planCustomerWrites(payload: CustomerSyncPayload, unmapped: string): HandlerPlannedWrite[] {
@@ -32,6 +68,11 @@ function planCustomerWrites(payload: CustomerSyncPayload, unmapped: string): Han
     });
   }
   if (payload.direction === "shopify_to_odoo" && payload.shopifyCustomer) {
+    // Wave D3.4 delete safety: `customers/delete` archives a matched partner; NEVER creates; not subject to unmappedPolicy.
+    if (payload.operation === "delete") {
+      planned.push({ system: "odoo", action: "write", model: "res.partner", summary: `Archive partner for ${payload.shopifyCustomer.email ?? nameFromView(payload.shopifyCustomer)}` });
+      return planned;
+    }
     if (payload.shopifyCustomer.odooId == null && unmapped === "skip") {
       return [];
     }
@@ -116,12 +157,17 @@ export const customerHandler: EntitySyncHandler<CustomerSyncPayload> = {
       writesApplied += 1;
     }
     if (payload.direction === "shopify_to_odoo" && payload.shopifyCustomer) {
-      const values = partnerFromShopify(payload.shopifyCustomer);
-      if (payload.shopifyCustomer.odooId != null) {
-        await ctx.odoo.write("res.partner", [payload.shopifyCustomer.odooId], values);
-      } else {
-        await ctx.odoo.create("res.partner", values);
+      const values = await applyCountry(ctx, partnerFromShopify(payload.shopifyCustomer));
+      // Wave D3.4 customers/delete → redact/archive partner; NEVER create.
+      if (payload.operation === "delete") {
+        const id = await resolvePartnerId(ctx, payload.shopifyCustomer);
+        if (id != null) { await ctx.odoo.write("res.partner", [id], { active: false }); writesApplied += 1; } // archive
+        return { ok: true, entityType: "customer", dryRun: false, writesPlanned: planned, writesApplied };
       }
+      // D3.1 match: link → email(ilike) → phone → create.
+      const existingId = payload.shopifyCustomer.odooId ?? (await resolvePartnerId(ctx, payload.shopifyCustomer));
+      if (existingId != null) { await ctx.odoo.write("res.partner", [existingId], values); }
+      else { await ctx.odoo.create("res.partner", values); }
       writesApplied += 1;
     }
 
@@ -134,3 +180,11 @@ export const customerHandler: EntitySyncHandler<CustomerSyncPayload> = {
     };
   },
 };
+
+/** Wave D3: match res.partner by link → email(ilike) → phone. */
+async function resolvePartnerId(ctx: HandlerContext, view: ShopifyCustomerView): Promise<number | null> {
+  if (view.odooId != null) return view.odooId;
+  if (view.email) { const r = await ctx.odoo.searchRead("res.partner", [["email", "=ilike", view.email]], ["id"], 1); const id = r[0]?.["id"]; if (typeof id === "number") return id; }
+  if (view.phone) { const r = await ctx.odoo.searchRead("res.partner", [["phone", "=", view.phone]], ["id"], 1); const id = r[0]?.["id"]; if (typeof id === "number") return id; }
+  return null;
+}

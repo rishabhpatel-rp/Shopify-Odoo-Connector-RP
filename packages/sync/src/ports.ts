@@ -3,8 +3,10 @@ import type { OdooRecord } from "@shopify-odoo/odoo-client";
 import type { OdooSyncPort, ShopifySyncPort } from "./handlers/types.js";
 
 /** Adapt a connected OdooTransport to the handler `OdooSyncPort`. */
-export function odooSyncPortFromTransport(transport: OdooTransport): OdooSyncPort {
+export function odooSyncPortFromTransport(transport: OdooTransport, odooMajorVersion?: number, companyId?: number | null): OdooSyncPort {
   return {
+    ...(odooMajorVersion !== undefined ? { odooMajorVersion } : {}),
+    ...(companyId !== undefined ? { companyId } : {}),
     async searchRead(model: string, domain: unknown[], fields: string[], limit?: number): Promise<OdooRecord[]> {
       return transport.searchRead(model, { domain: domain as never, fields, ...(limit !== undefined ? { limit } : {}) });
     },
