@@ -1,0 +1,12 @@
+{
+  "id": 9001,
+  "order_id": 123,
+  "currency": "USD",
+  "admin_graphql_api_id": "gid://shopify/Refund/9001",
+  "refund_line_items": [
+    { "id": 1, "line_item_id": 11, "quantity": 1, "subtotal": "10.00", "total_tax": "0.00", "restock_type": "return", "restock": true, "line_item": { "title": "Mug" } },
+    { "id": 2, "line_item_id": 12, "quantity": 2, "subtotal": "8.00", "total_tax": "0.00", "restock_type": "no_restock", "restock": false, "line_item": { "title": "Sticker" } }
+  ],
+  "order_adjustments": [{ "kind": "shipping_refund", "amount": "-3.00" }],
+  "transactions": [{ "kind": "refund", "amount": "21.00", "status": "success" }]
+}

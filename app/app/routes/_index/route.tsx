@@ -1,0 +1,8 @@
+import type { LoaderFunctionArgs } from "react-router";
+import { redirect } from "react-router";
+
+export const loader = ({ request }: LoaderFunctionArgs) => {
+  const url = new URL(request.url);
+  const search = url.searchParams.toString();
+  throw redirect(search ? `/app?${search}` : "/app");
+};

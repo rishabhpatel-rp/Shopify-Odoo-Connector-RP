@@ -1,0 +1,21 @@
+{
+  "id": 123,
+  "name": "#1001",
+  "order_number": 1001,
+  "currency": "USD",
+  "financial_status": "voided",
+  "fulfillment_status": null,
+  "cancelled_at": "2026-12-03T10:00:00Z",
+  "cancel_reason": "customer",
+  "closed_at": null,
+  "processed_at": "2026-12-03T09:55:00Z",
+  "total_price": "21.00",
+  "subtotal_price": "18.00",
+  "total_tax": "0.00",
+  "total_shipping_price": { "amount": "3.00", "currency_code": "USD" },
+  "line_items": [
+    { "id": 11, "title": "Mug", "quantity": 3, "price": "5.00", "sku": "MUG-001" }
+  ],
+  "fulfillments": [],
+  "admin_graphql_api_id": "gid://shopify/Order/123"
+}

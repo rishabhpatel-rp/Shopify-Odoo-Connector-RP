@@ -1,0 +1,21 @@
+{
+  "id": 9002,
+  "order_id": 123,
+  "currency": "USD",
+  "note": "Partial refund: customer returned 1 of 3 mugs",
+  "admin_graphql_api_id": "gid://shopify/Refund/9002",
+  "refund_line_items": [
+    {
+      "id": 5,
+      "line_item_id": 11,
+      "quantity": 1,
+      "subtotal": "5.00",
+      "total_tax": "0.00",
+      "restock_type": "no_restock",
+      "restock": false,
+      "line_item": { "title": "Mug", "quantity": 3, "price": "5.00", "sku": "MUG-001" }
+    }
+  ],
+  "order_adjustments": [],
+  "transactions": [{ "kind": "refund", "amount": "5.00", "status": "success" }]
+}
