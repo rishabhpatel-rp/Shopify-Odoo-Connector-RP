@@ -475,7 +475,11 @@ A session is “demo-ready” (still not App Store ready) when:
 - [x] NAV includes Audit; Conflicts/Reports linked from Logs/Status
 - [x] `write_companies` removed; `docs/SCOPES.md` updated
 - [x] VERIFIED_FACTS updated for hydrate queries
-- [x] No commit/push/deploy unless owner asked
+- [x] **Git:** single branch **`main`** on GitHub (`Shopify-Odoo-Connector-RP`); phase branches deleted; env files stripped from history (rotate Shopify client secret if old `.env` was ever exposed).
+
+### AI progress log (2026-12-04)
+- Consolidated `phase/0-environment` + `phase/1-skeleton` into `main`, force-pushed after history rewrite (no committed `.env`), deleted remote phase branches.
+- `eslint.config.js`: ignore `app/.vite/` so `make verify` passes after local `shopify app dev`.
 
 ### AI progress log (2026-12-03 session)
 - BUG-1/2: entity-aware direction; product/order/customer hydrate via Admin GraphQL / Odoo
@@ -514,7 +518,7 @@ App Store ready additionally requires A1, A2, A4, A6, A7, A8 human items.
 4. **Ask owner** before `.env`, hosting URLs, topic names, scope additions that need Partner approval.
 5. **Honesty:** mark `assumed` / `BLOCKED-HUMAN` rather than fake parity.
 6. **No proprietary Synco copying.**
-7. **No commit/push/deploy** until owner asks.
+7. **No commit/push/deploy** until owner asks (2026-12-04: owner approved main-only push + follow-up verify).
 
 ---
 
