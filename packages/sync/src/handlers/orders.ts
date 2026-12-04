@@ -41,13 +41,16 @@ export function buildOrderLinePlaceholders(order: ShopifyOrderView): OrderLinePl
 }
 
 function saleOrderFromShopify(order: ShopifyOrderView, partnerId: number, carrierId?: number, extra: OdooRecord = {}): OdooRecord {
+  const baseNote = order.note ?? false;
+  const extraNote = typeof extra["note"] === "string" ? extra["note"] : "";
+  const note = extraNote ? `${baseNote ? `${baseNote} ` : ""}${extraNote}` : baseNote; // add_tag merges, never clobbers order note
   return {
     name: order.name,
     partner_id: partnerId,
-    note: order.note ?? false,
     client_order_ref: order.name, // Odoo-side recovery + idempotent matching (B2)
     ...(carrierId != null ? { carrier_id: carrierId } : {}),
     ...extra,
+    note, // after ...extra so rule note merges instead of clobbering order note
     // amount_total intentionally NOT set — Odoo computes from lines.
   };
 }
@@ -90,7 +93,7 @@ export function applyOrderRules(ctx: HandlerContext, order: ShopifyOrderView | u
 function carrierIdFor(order: ShopifyOrderView, ctx: HandlerContext): number | undefined {
   const maps = ctx.mappings?.shipping ?? [];
   const handle = order.shippingTitle ?? "";
-  const m = maps.find((x) => x.enabled && (x.shopifyShippingHandle === handle || handle.includes(x.shopifyShippingHandle)));
+  const m = maps.find((x) => x.enabled && x.shopifyShippingHandle === handle);
   return m?.odooCarrierId;
 }
 
@@ -164,6 +167,9 @@ async function createInvoice(ctx: HandlerContext, orderId: number, orderName: st
     const ids = asIds(r);
     if (ids.length) return ids;
   } catch { /* private/remotely blocked */ }
+  // Re-check: a step may have applied server-side before erroring — never double-invoice.
+  const after = await ctx.odoo.searchRead("account.move", [["invoice_origin", "=", orderName], ["move_type", "=", "out_invoice"]], ["id", "state"], 1);
+  if (typeof after[0]?.["id"] === "number") return [after[0]!["id"] as number];
   // 3) fallback: create account.move out_invoice from order lines + post is caller's job
   const order = (await ctx.odoo.searchRead("sale.order", [["id", "=", orderId]], ["amount_total", "currency_id"], 1))[0];
   const total = typeof order?.["amount_total"] === "number" ? order["amount_total"] : 0;
@@ -188,9 +194,11 @@ async function registerPayment(ctx: HandlerContext, invoiceId: number, amount: n
   // B3 idempotent: already-paid invoice → skip.
   const inv = (await ctx.odoo.searchRead("account.move", [["id", "=", invoiceId]], ["payment_state", "amount_residual"], 1))[0];
   if (inv?.["payment_state"] === "paid" || inv?.["payment_state"] === "in_payment") return true;
+  // Pay what is actually owed, not the Shopify order total (tax/rounding/invoice-total can differ).
+  const amountToPay = typeof inv?.["amount_residual"] === "number" ? inv["amount_residual"] : amount;
   // Wave E2 set_journal rule wins; else PaymentMapping (gateway→journal); fall back to first bank journal.
   if (typeof journalOverride === "number") {
-    const regId = await ctx.odoo.create(PAYMENT_REGISTER_MODEL, { amount, journal_id: journalOverride }, { context: { active_model: "account.move", active_ids: [invoiceId], active_id: invoiceId } });
+    const regId = await ctx.odoo.create(PAYMENT_REGISTER_MODEL, { amount: amountToPay, journal_id: journalOverride }, { context: { active_model: "account.move", active_ids: [invoiceId], active_id: invoiceId } });
     await call(ctx, PAYMENT_REGISTER_MODEL, PAYMENT_CREATE_METHOD, [[regId]]);
     return true;
   }
@@ -200,7 +208,7 @@ async function registerPayment(ctx: HandlerContext, invoiceId: number, amount: n
   const mapped = pm?.odooJournalId;
   const journal = typeof mapped === "number" ? mapped : (await ctx.odoo.searchRead("account.journal", [["type", "=", "bank"]], ["id"], 1))[0]?.["id"];
   if (typeof journal !== "number") throw new Error("E_MAPPING_JOURNAL: no bank journal mapped; cannot register payment (journal map)");
-  const regId = await ctx.odoo.create(PAYMENT_REGISTER_MODEL, { amount, journal_id: journal }, {
+  const regId = await ctx.odoo.create(PAYMENT_REGISTER_MODEL, { amount: amountToPay, journal_id: journal }, {
     context: { active_model: "account.move", active_ids: [invoiceId], active_id: invoiceId },
   });
   await call(ctx, PAYMENT_REGISTER_MODEL, PAYMENT_CREATE_METHOD, [[regId]]);
@@ -314,7 +322,7 @@ export const orderHandler: EntitySyncHandler<OrderSyncPayload> = {
       await ctx.odoo.create("sale.order.line", {
         order_id: orderId,
         name: li.title,
-        product_uom_qty: li.quantity || 1,
+        product_uom_qty: li.quantity ?? 1,
         price_unit: Number.parseFloat(li.price) || 0,
         ...(productId != null ? { product_id: productId } : {}),
         ...taxWrite,

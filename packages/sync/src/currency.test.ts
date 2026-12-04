@@ -33,6 +33,11 @@ describe("currency", () => {
     ).toThrow(/E_MAPPING_CURRENCY/);
   });
 
+  it("half-up cents without float drift", () => {
+    expect(convertMoney({ source: { amount: "1.005", currencyCode: "USD" }, targetCurrency: "USD", policy: "shopify_order_rate" }).amount).toBe("1.01");
+    expect(convertMoney({ source: { amount: "2.675", currencyCode: "USD" }, targetCurrency: "USD", policy: "shopify_order_rate" }).amount).toBe("2.68");
+  });
+
   it("checks journal balance", () => {
     expect(
       journalBalanced([

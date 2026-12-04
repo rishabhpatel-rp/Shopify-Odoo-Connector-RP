@@ -1,6 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { buildOrderLinePlaceholders, orderHandler } from "./orders.js";
 import { mockHandlerContext } from "./test-helpers.js";
+import { EMPTY_SYNC_MAPPINGS } from "./types.js";
 
 const sampleOrder = {
   name: "#1001",
@@ -41,5 +42,32 @@ describe("orderHandler", () => {
     });
     expect(result.writesApplied).toBeGreaterThan(1);
     expect(ctx.odoo.create).toHaveBeenCalledWith("sale.order", expect.any(Object));
+  });
+
+  const noInvoice = { autoInvoice: false, autoRegisterPayment: false };
+  function liveCtx(overrides: Parameters<typeof mockHandlerContext>[0] = {}) {
+    const base = mockHandlerContext();
+    return mockHandlerContext({ ...overrides, settings: { ...base.settings, order: { ...base.settings.order, ...noInvoice } } });
+  }
+
+  it("quantity 0 stays 0, not 1", async () => {
+    const ctx = liveCtx();
+    await orderHandler.handle(ctx, { direction: "shopify_to_odoo", shopifyOrder: { ...sampleOrder, lineItems: [{ title: "W", quantity: 0, price: "60.00", sku: null }] } });
+    const line = vi.mocked(ctx.odoo.create).mock.calls.find((c) => c[0] === "sale.order.line")!;
+    expect((line[1] as Record<string, unknown>)["product_uom_qty"]).toBe(0);
+  });
+
+  it("carrier match is exact, not substring", async () => {
+    const ctx = liveCtx({ mappings: { ...EMPTY_SYNC_MAPPINGS, shipping: [{ shopifyShippingHandle: "Standard", odooCarrierId: 1, enabled: true }] } });
+    await orderHandler.handle(ctx, { direction: "shopify_to_odoo", shopifyOrder: { ...sampleOrder, shippingTitle: "Standard Express", totalShipping: "5.00" } });
+    const so = vi.mocked(ctx.odoo.create).mock.calls.find((c) => c[0] === "sale.order")!;
+    expect((so[1] as Record<string, unknown>)["carrier_id"]).toBeUndefined();
+  });
+
+  it("add_tag merges with order note, does not clobber it", async () => {
+    const ctx = liveCtx({ rules: [{ name: "t", conditions: { field: "name", op: "eq", value: "#1001" }, actions: [{ type: "add_tag", tag: "vip" }], enabled: true }] });
+    await orderHandler.handle(ctx, { direction: "shopify_to_odoo", shopifyOrder: { ...sampleOrder, note: "hello" } });
+    const so = vi.mocked(ctx.odoo.create).mock.calls.find((c) => c[0] === "sale.order")!;
+    expect((so[1] as Record<string, unknown>)["note"]).toBe("hello #vip");
   });
 });

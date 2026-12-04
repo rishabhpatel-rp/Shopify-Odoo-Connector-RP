@@ -5,5 +5,7 @@ node_modules
 app/.env
 app/.vite
 dist
+app/build
 *.log
 .playwright-mcp
+.opencode

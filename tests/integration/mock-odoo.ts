@@ -1,4 +1,4 @@
-import { createServer, type Server } from "node:http";
+import { createServer, type Server, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
 export interface MockOdooOptions {
@@ -42,7 +42,7 @@ export class MockOdoo {
     return `http://127.0.0.1:${this.port}`;
   }
 
-  private async handle(req: any, res: any): Promise<void> {
+  private async handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(Buffer.from(c));
     const raw = Buffer.concat(chunks).toString("utf8");
@@ -157,7 +157,7 @@ function applySimpleDomain(rows: Array<Record<string, unknown>>, domain: unknown
   );
 }
 
-function json(res: any, body: unknown, status = 200): void {
+function json(res: ServerResponse, body: unknown, status = 200): void {
   res.statusCode = status;
   res.setHeader("content-type", "application/json");
   res.end(JSON.stringify(body));

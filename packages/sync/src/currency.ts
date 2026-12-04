@@ -55,14 +55,31 @@ function pickRate(input: CurrencyConversionInput): number {
   }
 }
 
-/** Convert with explicit rate; never silently recompute taxes. */
+// Parse a decimal money string to integer cents (half-up on 3rd+ fractional digit); NaN if malformed.
+function parseMoneyCents(s: string): number {
+  const t = s.trim();
+  if (!/^[+-]?\d+(\.\d+)?$/.test(t)) return NaN;
+  const neg = t.startsWith("-");
+  const body = t.replace(/^[+-]/, "");
+  const dot = body.indexOf(".");
+  const intPart = dot < 0 ? body : body.slice(0, dot);
+  const fracPart = dot < 0 ? "" : body.slice(dot + 1);
+  let cents = Number(intPart || "0") * 100 + Number((fracPart + "00").slice(0, 2));
+  if (fracPart.length > 2 && Number(fracPart[2]) >= 5) cents += 1;
+  return neg ? -cents : cents;
+}
+
+/** Convert with explicit rate; never silently recompute taxes. Integer-cents math (no float drift); round half-up to target cents. */
 export function convertMoney(input: CurrencyConversionInput, roundingTolerance = 0.01): CurrencyConversionResult {
   const rate = pickRate(input);
-  const raw = Number.parseFloat(input.source.amount) * rate;
-  if (!Number.isFinite(raw)) throw new Error("E_MAPPING_CURRENCY: non-finite conversion");
-  const rounded = Math.round(raw * 100) / 100;
+  const srcCents = parseMoneyCents(input.source.amount);
+  const rawCents = srcCents * rate; // target cents before rounding
+  if (!Number.isFinite(rawCents)) throw new Error("E_MAPPING_CURRENCY: non-finite conversion");
+  const roundedCents = Math.round(rawCents);
+  const raw = rawCents / 100;
+  const rounded = roundedCents / 100;
   const result: CurrencyConversionResult = {
-    amount: rounded.toFixed(2),
+    amount: (roundedCents / 100).toFixed(2),
     currencyCode: input.targetCurrency,
     rateApplied: rate,
     policy: input.policy,
