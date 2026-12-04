@@ -12,6 +12,7 @@ export default tseslint.config(
       ".turbo/",
       "odoo_module/",
       "app/build/",
+      "app/.vite/",
       "app/.react-router/",
       "**/*.generated.ts",
       "**/generated/",
