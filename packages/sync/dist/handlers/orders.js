@@ -200,6 +200,15 @@ async function registerPayment(ctx, invoiceId, amount, _shopId, gateway, journal
     await call(ctx, PAYMENT_REGISTER_MODEL, PAYMENT_CREATE_METHOD, [[regId]]);
     return true;
 }
+/** Skip action_post when invoice already posted (webhook retries / duplicate jobs). */
+async function postInvoiceIfDraft(ctx, invoiceId) {
+    const inv = (await ctx.odoo.searchRead("account.move", [["id", "=", invoiceId]], ["state"], 1))[0];
+    const state = inv?.["state"];
+    if (state === "posted")
+        return false;
+    await call(ctx, "account.move", INVOICE_POST_METHOD, [[invoiceId]]);
+    return true;
+}
 export const orderHandler = {
     entityType: "order",
     async handle(ctx, payload) {
@@ -263,8 +272,9 @@ export const orderHandler = {
             writesApplied += 1;
         }
         // R6: real product lines + tax; + shipping + discount via mappings (no placeholders).
+        // Odoo16+ sale.order.line uses many2many field `tax_id` (not `tax_ids`); fields_get 2026-12-03.
         const taxIds = taxIdsFor(order, ctx);
-        const taxWrite = taxIds.length ? { tax_ids: [[6, 0, taxIds]] } : {};
+        const taxWrite = taxIds.length ? { tax_id: [[6, 0, taxIds]] } : {};
         const service = payload.serviceProducts ?? {};
         if (!created) {
             // B2 update: reuse SO; apply paid side-effects only (no duplicate lines).
@@ -277,8 +287,8 @@ export const orderHandler = {
             if (settings.autoInvoice && (operation === "paid" || payload.paid)) {
                 const invoiceIds = await createInvoice(ctx, orderId, orderName, partnerIdFinal);
                 for (const invId of invoiceIds) {
-                    await call(ctx, "account.move", INVOICE_POST_METHOD, [[invId]]);
-                    writesApplied += 1;
+                    if (await postInvoiceIfDraft(ctx, invId))
+                        writesApplied += 1;
                 }
                 if (settings.autoRegisterPayment) {
                     const amount = Number.parseFloat(order.totalPrice) || 0;
@@ -335,8 +345,8 @@ export const orderHandler = {
         if (settings.autoInvoice) {
             const invoiceIds = await createInvoice(ctx, orderId, order.name, partnerId);
             for (const invId of invoiceIds) {
-                await call(ctx, "account.move", INVOICE_POST_METHOD, [[invId]]);
-                writesApplied += 1;
+                if (await postInvoiceIfDraft(ctx, invId))
+                    writesApplied += 1;
             }
             if (settings.autoRegisterPayment) {
                 const amount = Number.parseFloat(order.totalPrice) || 0;
